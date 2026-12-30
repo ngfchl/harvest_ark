@@ -1,0 +1,138 @@
+import { webSocket } from '@kit.NetworkKit';
+import { AppConfig } from './AppConfig';
+import { AppState } from '../state/AppState';
+import { Logger } from './Logger';
+import { Http } from './Http';
+
+type Frame = Record<string, Object>;
+
+export class WsClient {
+  private sessionCleanup: () => void = () => this.disconnect();
+  private socket: webSocket.WebSocket | null = null;
+  private path: string = '';
+  private params: Frame = {};
+  private connected: boolean = false;
+  private closed: boolean = true;
+  private reconnectTimer: number = -1;
+  private onMessage: ((data: Frame) => void) | null = null;
+  private onStatus: ((connected: boolean) => void) | null = null;
+
+  connect(path: string, onMessage: (data: Frame) => void, interval: number = 1, downloaderId: number = 0,
+    onStatus?: (connected: boolean) => void): void {
+    this.disconnect();
+    this.closed = false;
+    Http.addSessionCleanup(this.sessionCleanup);
+    this.path = path;
+    this.params = { 'interval': interval };
+    if (downloaderId > 0) {
+      this.params['downloader_id'] = downloaderId;
+    }
+    this.onMessage = onMessage;
+    this.onStatus = onStatus ?? null;
+    this.open();
+  }
+
+  private open(): void {
+    if (this.closed || this.socket !== null) {
+      return;
+    }
+    const base = AppConfig.baseUrl.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+    const token = AppState.I.auth.accessToken;
+    const url = `${base}${this.path}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    try {
+      const socket = webSocket.createWebSocket();
+      this.socket = socket;
+      socket.on('open', (error) => {
+        if (socket !== this.socket) {
+          return;
+        }
+        if (error) {
+          this.retry();
+          return;
+        }
+        this.connected = true;
+        this.onStatus?.(true);
+        socket.send(JSON.stringify(this.params), (sendError) => {
+          if (socket === this.socket && sendError) {
+            this.retry();
+          }
+        });
+      });
+      socket.on('message', (error, data) => {
+        if (socket !== this.socket || error || typeof data !== 'string') {
+          return;
+        }
+        try {
+          const frame = JSON.parse(data) as Frame;
+          const payload = frame['data'];
+          if (Number(frame['code']) === 0 && payload && typeof payload === 'object') {
+            this.onMessage?.(payload as Frame);
+          }
+        } catch {
+          Logger.warn('[WS] 无法解析下载器数据');
+        }
+      });
+      socket.on('close', () => {
+        if (socket === this.socket) {
+          this.socket = null;
+          this.retry();
+        }
+      });
+      socket.on('error', () => {
+        if (socket === this.socket) {
+          this.retry();
+        }
+      });
+      socket.connect(url, (error) => {
+        if (socket === this.socket && error) {
+          this.retry();
+        }
+      });
+    } catch {
+      this.retry();
+    }
+  }
+
+  private release(): void {
+    const socket = this.socket;
+    this.socket = null;
+    if (socket) {
+      try {
+        socket.close({ code: 1000, reason: 'client disconnect' }, () => {});
+      } catch {
+        Logger.warn('[WS] 连接已关闭');
+      }
+    }
+    if (this.connected) {
+      this.connected = false;
+      this.onStatus?.(false);
+    }
+  }
+
+  private retry(): void {
+    this.release();
+    if (this.closed || this.reconnectTimer >= 0) {
+      return;
+    }
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = -1;
+      this.open();
+    }, 3000);
+  }
+
+  disconnect(): void {
+    this.closed = true;
+    Http.removeSessionCleanup(this.sessionCleanup);
+    if (this.reconnectTimer >= 0) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = -1;
+    }
+    this.onMessage = null;
+    this.onStatus = null;
+    this.release();
+  }
+
+  get isConnected(): boolean {
+    return this.connected;
+  }
+}

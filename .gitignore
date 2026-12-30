@@ -23,6 +23,8 @@ certs/*.cer
 certs/*.csr
 *.p12
 *.p7b
+*.cer
+*.csr
 *.keystore
 *.jks
 .env

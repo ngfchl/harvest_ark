@@ -17,6 +17,8 @@ test('仓库不跟踪签名私钥、证书请求或签名密码', () => {
   const ignore = read('.gitignore')
   assert.match(ignore, /^\.sign\/$/m)
   assert.match(ignore, /^\*\.p12$/m)
+  assert.match(ignore, /^\*\.cer$/m)
+  assert.match(ignore, /^\*\.csr$/m)
 })
 
 test('测试脚本只从环境读取服务器地址和账号', () => {

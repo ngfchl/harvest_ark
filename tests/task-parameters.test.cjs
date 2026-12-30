@@ -1,0 +1,40 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { MigrationParameters, taskJsonObject, taskJsonArray, taskStringList } = require('./ark-models.cjs')('TaskParameters')
+
+test('普通任务 args 必须是数组，kwargs 必须是对象', () => {
+  assert.deepEqual(taskJsonArray('["a",1]'), ['a',1])
+  assert.deepEqual(taskJsonArray(''), [])
+  assert.deepEqual(taskJsonObject('{"x":1}'), {x:1})
+  assert.throws(() => taskJsonArray('{}'), /JSON 数组/)
+  assert.throws(() => taskJsonObject('[]'), /JSON 对象/)
+})
+
+test('迁移任务回填旧别名、位置参数、目录分隔符和布尔值', () => {
+  const positional = MigrationParameters.from('[11,22,"/a->/b|/c->/d",true,false,false]', '{}')
+  assert.equal(positional.source, '11')
+  assert.equal(positional.target, '22')
+  assert.deepEqual(positional.folders, ['/a->/b','/c->/d'])
+  assert.equal(positional.skipChecking, true)
+  assert.equal(positional.removeSource, false)
+  assert.equal(positional.removeDistExcept, false)
+  const legacy = MigrationParameters.from('[]', '{"source_id":3,"target_downloader_id":4,"folders":"/x->/y\\n/p->/q","skipChecking":"true","removeSourceTorrents":1}')
+  assert.equal(legacy.source, '3')
+  assert.equal(legacy.target, '4')
+  assert.deepEqual(legacy.folders, ['/x->/y','/p->/q'])
+  assert.equal(legacy.skipChecking, true)
+  assert.equal(legacy.removeSource, true)
+})
+
+test('迁移保存更新规范字段并保留未识别字段和原 args', () => {
+  const item = MigrationParameters.from('[9,8,"/old->/new"]', '{"custom":{"keep":true},"source_id":1}')
+  item.source = '5'; item.target = '6'; item.folders = ['/a->/b']; item.removeDistExcept = false
+  const kwargs = JSON.parse(item.apply('{"custom":{"keep":true},"source_id":1}'))
+  assert.equal(kwargs.source_downloader_id, 5)
+  assert.equal(kwargs.dist_downloader_id, 6)
+  assert.deepEqual(kwargs.folder_map, ['/a->/b'])
+  assert.equal(kwargs.remove_dist_except_torrents, false)
+  assert.deepEqual(kwargs.custom, {keep:true})
+  assert.equal(kwargs.source_id, 1)
+  assert.deepEqual(taskStringList('a,b\nc'), ['a','b','c'])
+})

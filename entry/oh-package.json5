@@ -1,0 +1,10 @@
+{
+  "modelVersion": "6.26.22",
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Harvest 主模块",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {}
+}

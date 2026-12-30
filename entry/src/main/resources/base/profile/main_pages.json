@@ -1,0 +1,16 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/SearchPage",
+    "pages/OptionPage",
+    "pages/AccountsPage",
+    "pages/UpdatePage",
+    "pages/SiteBrowserPage",
+    "pages/SiteTimelinePage",
+    "pages/NoticePage",
+    "pages/TorrentsPage",
+    "pages/RssPage",
+    "pages/LogPage",
+    "pages/AiPage"
+  ]
+}

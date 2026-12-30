@@ -1,0 +1,6 @@
+{
+  "modelVersion": "6.26.22",
+  "dependencies": {
+    "@ohos/hvigor-ohos-plugin": "file:/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor-ohos-plugin"
+  }
+}

@@ -1,0 +1,30 @@
+# 构建输出
+**/build
+/.hvigor
+
+# 依赖目录
+/node_modules
+/oh_modules
+
+# IDE 与本机配置
+/.idea
+/local.properties
+/.cxx
+.DS_Store
+.sign/
+
+# 本机 DevEco SDK 插件链接
+/hvigor-ohos-plugin-link
+
+# 签名材料与本地环境，禁止提交私钥、证书请求和密码
+certs/*.p12
+certs/*.p7b
+certs/*.cer
+certs/*.csr
+*.p12
+*.p7b
+*.keystore
+*.jks
+.env
+.env.*
+!.env.example

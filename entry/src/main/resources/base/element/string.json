@@ -1,7 +1,16 @@
 {
   "string": [
-    { "name": "app_name", "value": "Harvest" },
-    { "name": "module_desc", "value": "Harvest 鸿蒙客户端" },
-    { "name": "internet_reason", "value": "连接 Go Harvest 后端获取站点、下载器与影视资讯数据" }
+    {
+      "name": "app_name",
+      "value": "收割机"
+    },
+    {
+      "name": "module_desc",
+      "value": "Harvest 鸿蒙客户端"
+    },
+    {
+      "name": "internet_reason",
+      "value": "连接 Go Harvest 后端获取站点、下载器与影视资讯数据"
+    }
   ]
 }

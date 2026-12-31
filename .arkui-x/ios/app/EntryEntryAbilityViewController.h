@@ -8,5 +8,9 @@
 @property(nonatomic,strong) HarvestPlatformPlugin *securePlugin;
 @property(nonatomic,strong) HarvestPlatformPlugin *platformPlugin;
 @property(nonatomic, assign) BOOL harvestDarkSystemBars;
+@property(nonatomic, copy) void (^harvestAppReady)(void);
+@property(nonatomic, copy) void (^harvestViewDidAppear)(void);
+- (BOOL)harvestContentHasRendered;
++ (void)harvestNotifyAppReady;
 @end
 #endif

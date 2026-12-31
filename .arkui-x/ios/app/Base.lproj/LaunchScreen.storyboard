@@ -6,15 +6,38 @@
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <scenes>
-        <!--View Controller-->
         <scene sceneID="EHf-IW-A2E">
             <objects>
                 <viewController id="01J-lp-oVM" sceneMemberID="viewController">
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <color key="backgroundColor" xcode11CocoaTouchSystemColor="systemBackgroundColor" cocoaTouchSystemColor="whiteColor"/>
+                        <color key="backgroundColor" red="0.051" green="0.106" blue="0.180" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <viewLayoutGuide key="safeArea" id="6Tk-OE-BBY"/>
+                        <subviews>
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="HarvestLogo" translatesAutoresizingMaskIntoConstraints="NO" id="hL0-g0-001">
+                                <rect key="frame" x="107.5" y="253.5" width="160" height="160"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="160" id="cW0-01"/>
+                                    <constraint firstAttribute="height" constant="160" id="cH0-01"/>
+                                </constraints>
+                            </imageView>
+                            <progressView contentMode="scaleToFill" progress="0.08" progressViewStyle="default" translatesAutoresizingMaskIntoConstraints="NO" id="ld1-ng-001">
+                                <rect key="frame" x="107.5" y="429.5" width="160" height="6"/>
+                                <color key="progressTintColor" red="0.220" green="0.741" blue="0.973" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                                <color key="trackTintColor" red="0.149" green="0.247" blue="0.337" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="160" id="lW0-01"/>
+                                    <constraint firstAttribute="height" constant="6" id="lH0-01"/>
+                                </constraints>
+                            </progressView>
+                        </subviews>
+                        <constraints>
+                            <constraint firstItem="hL0-g0-001" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="cX0-01"/>
+                            <constraint firstItem="hL0-g0-001" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" constant="-37" id="cY0-01"/>
+                            <constraint firstItem="ld1-ng-001" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="lX0-01"/>
+                            <constraint firstItem="ld1-ng-001" firstAttribute="top" secondItem="hL0-g0-001" secondAttribute="bottom" constant="28" id="lY0-01"/>
+                        </constraints>
                     </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
@@ -22,4 +45,10 @@
             <point key="canvasLocation" x="53" y="375"/>
         </scene>
     </scenes>
+    <resources>
+        <image name="HarvestLogo" width="512" height="512"/>
+        <namedColor name="HarvestLaunchBackground">
+            <color red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </namedColor>
+    </resources>
 </document>

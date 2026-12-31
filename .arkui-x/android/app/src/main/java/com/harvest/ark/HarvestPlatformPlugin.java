@@ -84,7 +84,7 @@ public class HarvestPlatformPlugin extends BridgePlugin {
     }
 
     public String windowMetrics() {
-        return "{\"top\":0,\"bottom\":0,\"height\":0,\"keyboard\":0}";
+        return "{\"top\":0,\"bottom\":0,\"height\":0,\"keyboard\":0,\"platform\":\"安卓\"}";
     }
 
     public String setSystemBars(boolean dark, String background) {
@@ -97,6 +97,13 @@ public class HarvestPlatformPlugin extends BridgePlugin {
         final int barColor = color;
         if (context instanceof EntryEntryAbilityActivity) {
             ((EntryEntryAbilityActivity) context).updateSystemBars(dark, barColor);
+        }
+        return "ok";
+    }
+
+    public String appReady(boolean ready) {
+        if (context instanceof EntryEntryAbilityActivity) {
+            ((EntryEntryAbilityActivity) context).onArkUiReady();
         }
         return "ok";
     }

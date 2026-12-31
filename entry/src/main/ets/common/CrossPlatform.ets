@@ -1,14 +1,13 @@
 import Bridge from '@arkui-x.bridge';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { HarmonyServices } from './HarmonyServices';
 
 export class CrossPlatform {
   private static secure: Bridge.BridgeObject | null = null;
   private static platform: Bridge.BridgeObject | null = null;
-  private static bridgesInitialized: boolean = false;
 
   private static initBridges(): void {
-    if (CrossPlatform.bridgesInitialized) return;
-    CrossPlatform.bridgesInitialized = true;
+    if (CrossPlatform.secure && CrossPlatform.platform) return;
     try {
       CrossPlatform.secure = Bridge.createBridge('harvest_secure');
       CrossPlatform.platform = Bridge.createBridge('harvest_platform');
@@ -52,13 +51,23 @@ export class CrossPlatform {
   }
 
   static async platformName(): Promise<string> {
-    if (!CrossPlatform.hasNativeBridge()) return '鸿蒙';
-    const value = await CrossPlatform.requirePlatform().callMethod('platformName');
-    return value === 'Apple' ? 'Apple' : '安卓';
+    try {
+      const metrics = await CrossPlatform.windowMetrics();
+      const platform = String(metrics['platform'] ?? '');
+      if (platform === 'Apple' || platform === '安卓' || platform === '鸿蒙') return platform;
+    } catch {}
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (CrossPlatform.hasNativeBridge()) {
+        const value = await CrossPlatform.requirePlatform().callMethod('platformName');
+        return value === 'Apple' ? 'Apple' : '安卓';
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, 200));
+    }
+    return '鸿蒙';
   }
 
-  static async windowMetrics(): Promise<Record<string, number>> {
-    if (!CrossPlatform.hasNativeBridge()) return { 'top': 0, 'bottom': 0, 'height': 0, 'keyboard': 0 };
+  static async windowMetrics(): Promise<Record<string, Object>> {
+    if (!CrossPlatform.hasNativeBridge()) return { 'top': 0, 'bottom': 0, 'height': 0, 'keyboard': 0, 'platform': '鸿蒙' };
     const response = await CrossPlatform.requirePlatform().callMethod('windowMetrics');
     let record: Record<string, Object> = {};
     if (response && typeof response === 'object' && !Array.isArray(response)) {
@@ -70,7 +79,8 @@ export class CrossPlatform {
       'top': Number(record['top'] ?? 0) || 0,
       'bottom': Number(record['bottom'] ?? 0) || 0,
       'height': Number(record['height'] ?? 0) || 0,
-      'keyboard': Number(record['keyboard'] ?? 0) || 0
+      'keyboard': Number(record['keyboard'] ?? 0) || 0,
+      'platform': String(record['platform'] ?? '')
     };
   }
 
@@ -88,6 +98,11 @@ export class CrossPlatform {
 
   static async setSystemBars(dark: boolean, background: string): Promise<void> {
     await CrossPlatform.requirePlatform().callMethod('setSystemBars', dark, background);
+  }
+
+  static async notifyAppReady(): Promise<void> {
+    if (!CrossPlatform.hasNativeBridge()) return;
+    await CrossPlatform.requirePlatform().callMethod('appReady', true);
   }
 
   static async openUrl(url: string): Promise<void> {

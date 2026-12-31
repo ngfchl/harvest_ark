@@ -8,11 +8,19 @@
 static CGFloat harvestKeyboardHeight = 0;
 static BOOL harvestKeyboardObserverStarted = false;
 static __weak HarvestPlatformPlugin *harvestSharedPlatformPlugin = nil;
+static BOOL harvestLaunchVisible = YES;
+static BOOL harvestAppDarkBars = YES;
 
 @implementation HarvestPlatformPlugin
 
 + (void)registerPlatformPlugin:(HarvestPlatformPlugin *)plugin {
     harvestSharedPlatformPlugin = plugin;
+}
+
++ (void)setLaunchVisible:(BOOL)visible {
+    harvestLaunchVisible = visible;
+    UIStatusBarStyle style = (visible || harvestAppDarkBars) ? UIStatusBarStyleLightContent : UIStatusBarStyleDarkContent;
+    [[UIApplication sharedApplication] setStatusBarStyle:style animated:NO];
 }
 
 + (void)startKeyboardObserver {
@@ -62,6 +70,10 @@ static __weak HarvestPlatformPlugin *harvestSharedPlatformPlugin = nil;
     if ([name isEqualToString:@"webCookieSet"] && p.count >= 2) return [self webCookieSet:p[0] value:p[1]];
     if ([name isEqualToString:@"platformName"]) return @"Apple";
     if ([name isEqualToString:@"windowMetrics"]) return [self windowMetrics];
+    if ([name isEqualToString:@"appReady"]) {
+        [EntryEntryAbilityViewController harvestNotifyAppReady];
+        return @"ok";
+    }
     if ([name isEqualToString:@"setSystemBars"] && p.count >= 2) return [self setSystemBars:p[0] background:p[1]];
     if ([name isEqualToString:@"openUrl"] && p.count >= 1) return [self openUrl:p[0]];
     if ([name isEqualToString:@"shareText"] && p.count >= 2) return [self shareText:p[0] title:p[1]];
@@ -161,14 +173,15 @@ static __weak HarvestPlatformPlugin *harvestSharedPlatformPlugin = nil;
             @"top": @(safe.top),
             @"bottom": @(safe.bottom),
             @"height": @(window.bounds.size.height),
-            @"keyboard": @(harvestKeyboardHeight)
+            @"keyboard": @(harvestKeyboardHeight),
+            @"platform": @"Apple"
         };
         NSData *data = [NSJSONSerialization dataWithJSONObject:values options:0 error:nil];
         result = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     };
     if ([NSThread isMainThread]) readInsets();
     else dispatch_sync(dispatch_get_main_queue(), readInsets);
-    return result ?: @"{\"top\":0,\"bottom\":0,\"height\":0,\"keyboard\":0}";
+    return result ?: @"{\"top\":0,\"bottom\":0,\"height\":0,\"keyboard\":0,\"platform\":\"Apple\"}";
 }
 
 - (NSString *)setSystemBars:(BOOL)dark background:(NSString *)background {
@@ -191,12 +204,14 @@ static __weak HarvestPlatformPlugin *harvestSharedPlatformPlugin = nil;
             if (!visible || visible == controller) break;
             controller = visible;
         }
+        harvestAppDarkBars = dark;
         if ([controller isKindOfClass:[EntryEntryAbilityViewController class]]) {
             ((EntryEntryAbilityViewController *)controller).harvestDarkSystemBars = dark;
             ((StageViewController *)controller).statusBarStyle = dark ? UIStatusBarStyleLightContent : UIStatusBarStyleDarkContent;
         }
         [controller setNeedsStatusBarAppearanceUpdate];
         [[UIApplication sharedApplication].keyWindow.rootViewController setNeedsStatusBarAppearanceUpdate];
+        [HarvestPlatformPlugin setLaunchVisible:harvestLaunchVisible];
     });
     return @"ok";
 }

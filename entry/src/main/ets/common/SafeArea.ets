@@ -12,6 +12,7 @@ export class SafeArea {
   private static fullWindowHeight: number = 800;
   private static keyboardHeight: number = 0;
   private static keyboardListening: boolean = false;
+  private static nativeContainerMode: boolean = false;
 
   // FIT_CONTENT 由根节点的自然高度决定，不能再用百分比高度反向依赖 Sheet。
   static get sheetMaxHeight(): number {
@@ -77,6 +78,7 @@ export class SafeArea {
 
   /** ArkUI-X 的 Android/iOS 原生窗口已经避让状态栏和系统手势区。 */
   static useNativeContainer(): void {
+    SafeArea.nativeContainerMode = CrossPlatform.hasNativeBridge();
     SafeArea.statusBarHeight = 0;
     SafeArea.navigationBarHeight = 0;
     SafeArea.initialized = true;
@@ -84,14 +86,20 @@ export class SafeArea {
     SafeArea.refreshNativeInsets().catch(() => {});
   }
 
+  static get nativeContainer(): boolean {
+    return SafeArea.nativeContainerMode;
+  }
+
   /** 原生窗口返回实际避让值。Android 普通窗口为 0，iOS 为安全区域高度。 */
   static async refreshNativeInsets(): Promise<void> {
     try {
       const metrics = await CrossPlatform.windowMetrics();
-      const top = Math.max(0, metrics['top'] ?? 0);
-      const bottom = Math.max(0, metrics['bottom'] ?? 0);
-      const height = metrics['height'] ?? 0;
-      const keyboard = Math.max(0, metrics['keyboard'] ?? 0);
+      const top = Math.max(0, Number(metrics['top'] ?? 0) || 0);
+      const bottom = Math.max(0, Number(metrics['bottom'] ?? 0) || 0);
+      const height = Number(metrics['height'] ?? 0) || 0;
+      const keyboard = Math.max(0, Number(metrics['keyboard'] ?? 0) || 0);
+      const platform = String(metrics['platform'] ?? '');
+      if (platform) AppStorage.setOrCreate('platformName', platform);
       const changed = top !== SafeArea.statusBarHeight || bottom !== SafeArea.navigationBarHeight ||
         Math.abs(keyboard - SafeArea.keyboardHeight) >= 0.5;
       SafeArea.statusBarHeight = top;

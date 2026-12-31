@@ -32,7 +32,9 @@ export struct LoginPage {
   @StorageLink('safeAreaRevision') @Watch('safeAreaChanged') safeAreaRevision: number = 0;
   @StorageLink('loginMessage') loginMessage: string = '';
   private historyRevision: number = 0;
+  private lastLoginRestored: boolean = false;
   private listScroller: ListScroller = new ListScroller();
+  private passwordController: TextInputController = new TextInputController();
 
   private safeAreaChanged(): void {
     this.safeTop = SafeArea.topPadding;
@@ -52,6 +54,7 @@ export struct LoginPage {
     this.server = AppConfig.baseUrl;
     this.showHistory = AppStorage.get<boolean>('chooseAccount') ?? false;
     AppStorage.setOrCreate('chooseAccount', false);
+    this.fillLastLogin();
   }
 
   @Builder
@@ -68,7 +71,50 @@ export struct LoginPage {
   }
 
   private refreshHistory(): void {
-    this.historyList = AppState.I.loginHistory.slice();
+    this.historyList = AppState.I.loginHistory.slice().sort((a, b) => b.timestamp - a.timestamp);
+  }
+
+  private async fillLastLogin(): Promise<void> {
+    if (this.lastLoginRestored) return;
+    const latest = this.historyList[0];
+    if (!latest) return;
+    this.lastLoginRestored = true;
+    const revision = ++this.historyRevision;
+    const initialServer = this.server;
+    const initialUsername = this.username;
+    const initialPassword = this.password;
+    try {
+      const password = await AppState.I.historyPassword(latest);
+      if (revision !== this.historyRevision) return;
+      if (this.server === initialServer) this.server = latest.server;
+      if (this.username === initialUsername) this.username = latest.username;
+      if (this.password === initialPassword) this.setPasswordText(password);
+      if (!password && latest.alias) {
+        promptAction.showToast({ message: '上次登录密码暂不可读取，请手动输入' });
+      }
+    } catch {
+      if (revision === this.historyRevision) {
+        promptAction.showToast({ message: '上次登录密码暂不可读取，请手动输入' });
+      }
+    }
+  }
+
+  private focusInput(id: string): void {
+    this.getUIContext().getFocusController().requestFocus(id);
+  }
+
+  private setPasswordText(value: string): void {
+    this.password = value;
+    this.passwordController.deleteText();
+    if (value) this.passwordController.addText(value);
+    this.passwordController.caretPosition(value.length);
+  }
+
+  private handleEnterKey(event: KeyEvent, action: () => void): boolean {
+    // 2054 和 2119 分别是标准键盘与数字键盘的 Enter，避免使用平台相关导入。
+    if (event.keyCode !== 2054 && event.keyCode !== 2119) return false;
+    if (event.type === KeyType.Down) action();
+    return true;
   }
 
   private async doLogin(): Promise<void> {
@@ -113,15 +159,19 @@ export struct LoginPage {
   }
 
   private async applyHistory(h: LoginHistoryEntry): Promise<void> {
+    this.lastLoginRestored = true;
     this.server = h.server;
     this.username = h.username;
-    this.password = '';
+    this.setPasswordText('');
     this.showHistory = false;
     const revision = ++this.historyRevision;
     try {
       const password = await AppState.I.historyPassword(h);
       if (revision === this.historyRevision && this.server === h.server && this.username === h.username) {
-        this.password = password;
+        this.setPasswordText(password);
+        if (!password && h.alias) {
+          promptAction.showToast({ message: '历史密码暂不可读取，请手动输入' });
+        }
       }
     } catch {
       promptAction.showToast({ message: '历史密码暂不可读取，请手动输入' });
@@ -148,7 +198,7 @@ export struct LoginPage {
     SetupSheet({ defaults: this.defaults, close: () => this.showSetup = false,
       complete: (name: string, password: string) => {
         this.username = name;
-        this.password = password;
+        this.setPasswordText(password);
         this.showSetup = false;
         promptAction.showToast({ message: '初始化成功，请登录' });
       } })
@@ -201,7 +251,9 @@ export struct LoginPage {
               .fontSize(12)
               .fontColor(AppTheme.currentTextMuted)
             TextInput({ placeholder: 'https://harvest.example.com', text: this.server })
+              .id('harvest-login-server')
               .type(InputType.Normal)
+              .enterKeyType(EnterKeyType.Next)
               .placeholderColor(AppTheme.currentTextMuted)
               .fontColor(AppTheme.currentTextPrimary)
               .width('100%')
@@ -211,6 +263,8 @@ export struct LoginPage {
               .borderRadius(10)
               .border({ width: 0.5, color: AppTheme.currentBorder })
               .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
+              .onSubmit(() => this.focusInput('harvest-login-username'))
+              .onKeyEvent(event => this.handleEnterKey(event, () => this.focusInput('harvest-login-username')))
               .onChange(v => {
                 if (v !== this.server) {
                   this.historyRevision++;
@@ -228,7 +282,9 @@ export struct LoginPage {
               .fontSize(12)
               .fontColor(AppTheme.currentTextMuted)
             TextInput({ placeholder: '用户名', text: this.username })
+              .id('harvest-login-username')
               .type(InputType.Normal)
+              .enterKeyType(EnterKeyType.Next)
               .placeholderColor(AppTheme.currentTextMuted)
               .fontColor(AppTheme.currentTextPrimary)
               .width('100%')
@@ -238,6 +294,8 @@ export struct LoginPage {
               .borderRadius(10)
               .border({ width: 0.5, color: AppTheme.currentBorder })
               .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
+              .onSubmit(() => this.focusInput('harvest-login-password'))
+              .onKeyEvent(event => this.handleEnterKey(event, () => this.focusInput('harvest-login-password')))
               .onChange(v => {
                 if (v !== this.username) {
                   this.historyRevision++;
@@ -254,8 +312,10 @@ export struct LoginPage {
             Text('密码')
               .fontSize(12)
               .fontColor(AppTheme.currentTextMuted)
-            TextInput({ placeholder: '密码', text: this.password })
+            TextInput({ placeholder: '密码', text: this.password, controller: this.passwordController })
+              .id('harvest-login-password')
               .type(InputType.Password)
+              .enterKeyType(EnterKeyType.Done)
               .placeholderColor(AppTheme.currentTextMuted)
               .fontColor(AppTheme.currentTextPrimary)
               .width('100%')
@@ -265,6 +325,8 @@ export struct LoginPage {
               .borderRadius(10)
               .border({ width: 0.5, color: AppTheme.currentBorder })
               .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
+              .onSubmit(() => this.doLogin())
+              .onKeyEvent(event => this.handleEnterKey(event, () => this.doLogin()))
               .onChange(v => {
                 if (v !== this.password) this.historyRevision++;
                 this.password = v;

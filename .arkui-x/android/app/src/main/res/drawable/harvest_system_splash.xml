@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="@color/harvest_splash_background" />
+    </item>
+    <item
+        android:width="160dp"
+        android:height="160dp"
+        android:gravity="center"
+        android:bottom="74dp">
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/harvest_splash_logo" />
+    </item>
+    <item
+        android:width="160dp"
+        android:height="6dp"
+        android:gravity="center"
+        android:top="148dp">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="3dp" />
+                    <solid android:color="@color/harvest_progress_track" />
+                </shape>
+            </item>
+            <item
+                android:width="14dp"
+                android:height="6dp"
+                android:gravity="left|center_vertical">
+                <shape android:shape="rectangle">
+                    <corners android:radius="3dp" />
+                    <solid android:color="@color/harvest_progress_fill" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</layer-list>

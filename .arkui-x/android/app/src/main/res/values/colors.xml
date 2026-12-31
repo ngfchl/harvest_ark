@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="harvest_splash_background">#0D1B2E</color>
+    <color name="harvest_app_background">#F8FAFC</color>
+    <color name="harvest_progress_track">#263F56</color>
+    <color name="harvest_progress_fill">#38BDF8</color>
+</resources>

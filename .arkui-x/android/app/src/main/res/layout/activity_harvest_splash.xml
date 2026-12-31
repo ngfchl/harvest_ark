@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/harvest_splash_background">
+
+    <ImageView
+        android:layout_width="160dp"
+        android:layout_height="160dp"
+        android:layout_gravity="center"
+        android:translationY="-14dp"
+        android:contentDescription="收割机"
+        android:src="@drawable/harvest_splash_logo" />
+
+    <ProgressBar
+        android:id="@+id/harvest_launch_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="160dp"
+        android:layout_height="6dp"
+        android:layout_gravity="center"
+        android:translationY="80dp"
+        android:indeterminate="false"
+        android:max="100"
+        android:progress="8"
+        android:progressDrawable="@drawable/harvest_progress_bar" />
+</FrameLayout>

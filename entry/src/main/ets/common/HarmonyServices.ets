@@ -1,17 +1,30 @@
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 
+interface AssetModule {
+  add(attributes: Object): Promise<void>;
+  query(query: Object): Promise<Array<Map<Object, Object>>>;
+  remove(query: Object): Promise<void>;
+}
+
 /** HarmonyOS 原生能力回退，运行时调用以兼容 ArkUI-X 编译。 */
 export class HarmonyServices {
   private static context: common.UIAbilityContext | null = null;
+  private static assetUnavailable: boolean = false;
 
   static init(context: Object): void {
     HarmonyServices.context = context as common.UIAbilityContext;
   }
 
   private static async assetKit(): Promise<Record<string, Object>> {
+    if (HarmonyServices.assetUnavailable) throw new Error('AssetStoreKit 不可用');
     const kit = await import('@kit.AssetStoreKit') as Record<string, Object>;
-    return kit['asset'] as Record<string, Object>;
+    const asset = kit['asset'];
+    if (!asset) {
+      HarmonyServices.assetUnavailable = true;
+      throw new Error('AssetStoreKit 不可用');
+    }
+    return asset as Record<string, Object>;
   }
 
   static async secureWrite(alias: string, value: string): Promise<void> {
@@ -27,8 +40,8 @@ export class HarmonyServices {
     attributes.set(tag['ACCESSIBILITY'], accessibility['DEVICE_UNLOCKED']);
     attributes.set(tag['SYNC_TYPE'], syncType['NEVER']);
     attributes.set(tag['CONFLICT_RESOLUTION'], conflict['OVERWRITE']);
-    const add = asset['add'] as (map: Object) => Promise<void>;
-    await add(attributes);
+    const module = asset as Object as AssetModule;
+    await module.add(attributes);
   }
 
   static async secureRead(alias: string): Promise<string> {
@@ -39,8 +52,8 @@ export class HarmonyServices {
     query.set(tag['ALIAS'], new util.TextEncoder().encodeInto(alias));
     query.set(tag['RETURN_TYPE'], returnType['ALL']);
     try {
-      const queryAsset = asset['query'] as (map: Object) => Promise<Array<Map<Object, Object>>>;
-      const rows = await queryAsset(query);
+      const module = asset as Object as AssetModule;
+      const rows = await module.query(query);
       const value = rows[0]?.get(tag['SECRET']);
       return value instanceof Uint8Array ? util.TextDecoder.create('utf-8').decodeToString(value) : '';
     } catch {
@@ -54,8 +67,8 @@ export class HarmonyServices {
     const query: Map<Object, Object> = new Map();
     query.set(tag['ALIAS'], new util.TextEncoder().encodeInto(alias));
     try {
-      const remove = asset['remove'] as (map: Object) => Promise<void>;
-      await remove(query);
+      const module = asset as Object as AssetModule;
+      await module.remove(query);
     } catch {}
   }
 

@@ -110,4 +110,5 @@ export class StorageKeys {
   static readonly themeState = 'theme_state';
   static readonly searchHistory = 'search_history';
   static readonly searchSettings = 'search_settings';
+  static readonly secureFallbackKey = 'secure_fallback_key';
 }

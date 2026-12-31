@@ -36,7 +36,8 @@ export class CrossPlatform {
 
   static async secureWrite(alias: string, value: string): Promise<void> {
     if (!CrossPlatform.hasNativeBridge()) return HarmonyServices.secureWrite(alias, value);
-    await CrossPlatform.requireSecure().callMethod('write', alias, value);
+    const result = await CrossPlatform.requireSecure().callMethod('write', alias, value);
+    if (result === 'error' || result === '') throw new Error('安全凭据写入失败');
   }
 
   static async secureRead(alias: string): Promise<string> {

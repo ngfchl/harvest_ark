@@ -30,6 +30,7 @@
         "description": "$string:module_desc",
         "icon": "$media:app_icon",
         "label": "$string:app_name",
+        "startWindow": "$profile:start_window",
         "startWindowIcon": "$media:start_window_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,

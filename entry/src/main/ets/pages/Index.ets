@@ -28,13 +28,26 @@ struct Index {
   @StorageLink('shellDrawerOpen') drawer: boolean = false;
   @StorageLink('noticeTapAccount') @Watch('openNotice') noticeTapAccount: string = '';
   @State ready: boolean = false;
+  @State launchProgress: number = 8;
   private confirmingExit: boolean = false;
+  private launchedAt: number = Date.now();
+  private initFinished: boolean = false;
+  private launchTimer: number = 0;
+  private pendingWarning: string = '';
+
   @State loggedIn: boolean = false;
   @StorageLink('forceLoginState') @Watch('onForceLoginStateChange') forceLoginState: boolean = false;
 
   aboutToAppear(): void {
+    this.launchedAt = Date.now();
+    this.launchProgress = 8;
+    this.startLaunchProgress();
     SafeArea.configureKeyboard(this.getUIContext());
     this.init();
+  }
+
+  aboutToDisappear(): void {
+    this.clearLaunchTimer();
   }
 
   onPageShow(): void {
@@ -91,11 +104,52 @@ struct Index {
       if (this.loggedIn) {
         PreloadService.preloadDownloaders();
       }
-      this.ready = true;
-      this.openNotice();
+      this.initFinished = true;
       const warning = AppStorage.get<string>('credentialWarning');
-      if (warning) promptAction.showToast({ message: warning });
+      this.pendingWarning = warning ? String(warning) : '';
+      this.finishLaunchIfPossible();
     }
+  }
+
+  private startLaunchProgress(): void {
+    this.clearLaunchTimer();
+    this.launchTimer = setInterval(() => {
+      const elapsed = Date.now() - this.launchedAt;
+      if (this.initFinished && elapsed >= 3000) {
+        this.finishLaunchIfPossible();
+      } else if (this.initFinished) {
+        this.launchProgress = Math.min(92, 8 + 84 * elapsed / 3000);
+      } else if (elapsed < 3000) {
+        this.launchProgress = Math.min(92, 8 + 84 * elapsed / 3000);
+      } else {
+        this.launchProgress = Math.min(98, 92 + (elapsed - 3000) * 0.002);
+      }
+    }, 16);
+  }
+
+  private clearLaunchTimer(): void {
+    if (this.launchTimer) {
+      clearInterval(this.launchTimer);
+      this.launchTimer = 0;
+    }
+  }
+
+  private finishLaunchIfPossible(): void {
+    if (!this.initFinished || this.ready || Date.now() - this.launchedAt < 3000) return;
+    this.launchProgress = Math.min(100, this.launchProgress + 10);
+    if (this.launchProgress < 100) return;
+    this.ready = true;
+    this.clearLaunchTimer();
+    this.openNotice();
+    if (this.pendingWarning) {
+      promptAction.showToast({ message: this.pendingWarning });
+      this.pendingWarning = '';
+    }
+    setTimeout(() => {
+      CrossPlatform.notifyAppReady().catch((error: Error) => {
+        Logger.error('原生就绪通知失败 ' + String(error));
+      });
+    }, 32);
   }
 
   private systemBarsChanged(): void {
@@ -122,6 +176,7 @@ struct Index {
       this.loggedIn = AppState.I.auth.loggedIn;
       this.systemBarsChanged();
       this.ready = true;
+      this.clearLaunchTimer();
       // 登录成功后预加载下载器数据
       if (this.loggedIn) {
         PreloadService.preloadDownloaders();
@@ -133,19 +188,26 @@ struct Index {
 
   build() {
     if (!this.ready) {
-      Column() {
-        Image($r('app.media.start_window_icon'))
-          .width(256)
-          .height(256)
-          .objectFit(ImageFit.Contain)
-          .accessibilityText('Harvest')
-      }
-      .justifyContent(FlexAlign.Center)
-      .width('100%')
-      .height('100%')
-      .backgroundColor($r('app.color.start_window_background'))
-      .padding({ bottom: SafeArea.keyboardInset })
+      if (SafeArea.nativeContainer) {
+        Column() {}.width('100%').height('100%').backgroundColor('#0D1B2E')
+          .onAreaChange((_, area) => this.onAreaChanged(area))
+      } else {
+      Stack() {
+        Column() {
+          Image($r('app.media.harvest_logo'))
+            .width(160)
+            .height(160)
+            .objectFit(ImageFit.Contain)
+            .accessibilityText('收割机')
+          Blank().height(28)
+          Stack({ alignContent: Alignment.Start }) {
+            Row().width(160).height(6).backgroundColor('#263F56').borderRadius(3)
+            Row().width(this.launchProgress * 1.6).height(6).backgroundColor('#38BDF8').borderRadius(3)
+          }.width(160).height(6)
+        }.alignItems(HorizontalAlign.Center).translate({ y: 12 })
+      }.width('100%').height('100%').backgroundColor('#0D1B2E')
       .onAreaChange((_, area) => this.onAreaChanged(area))
+      }
     } else if (this.loggedIn) {
       Column() {
         ForEach([this.themeRevision], (revision: number) => {

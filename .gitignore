@@ -45,3 +45,5 @@ certs/*.mobileprovision
 /.arkui-x/android/app/libs
 /.arkui-x/android/app/src/main/assets/arkui-x
 /.projectInfo
+**/xcuserdata/
+*.xcuserstate

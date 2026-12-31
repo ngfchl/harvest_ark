@@ -122,7 +122,7 @@ export struct SetupSheet {
             FormSwitch({ label: '数据库调试日志', checked: this.debug, change: v => this.debug = v })
           }
         }.width('100%').padding({ bottom: 12 })
-      }.layoutWeight(1).align(Alignment.Top)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(215) }).align(Alignment.Top)
       if (this.error) {
         Text(this.error).fontSize(13).fontColor(AppTheme.danger)
       }
@@ -131,7 +131,7 @@ export struct SetupSheet {
         .type(ButtonType.Normal)
         .borderRadius(AppTheme.radiusButton)
     }.padding({ left: 20, right: 20, top: 8, bottom: SafeArea.bottomPadding + 12 })
-    .alignItems(HorizontalAlign.Start).width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground)
+    .alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground)
     .enabled(!this.busy)
   }
 }

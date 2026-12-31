@@ -10,6 +10,7 @@
     "pages/NoticePage",
     "pages/TorrentsPage",
     "pages/RssPage",
+    "pages/QbRssPage",
     "pages/LogPage",
     "pages/AiPage"
   ]

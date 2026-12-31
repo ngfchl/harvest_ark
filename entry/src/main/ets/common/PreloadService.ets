@@ -1,7 +1,7 @@
 import { Http } from './Http';
 import { API } from './Api';
 import { Logger } from './Logger';
-import { Downloader, DownloaderSpeedData } from '../model/Models';
+import { Downloader } from '../model/Models';
 
 /**
  * 启动预加载服务：APP 启动时一次性拉取下载器全量数据并缓存，
@@ -10,7 +10,6 @@ import { Downloader, DownloaderSpeedData } from '../model/Models';
  */
 export class PreloadService {
   private static cachedDownloaders: Downloader[] = [];
-  private static cachedSpeeds: Map<string, DownloaderSpeedData> = new Map();
   private static hasData: boolean = false;
   private static preloading: boolean = false;
   private static revision: number = 0;
@@ -23,16 +22,6 @@ export class PreloadService {
   /** 获取缓存的下载器列表（副本，避免外部修改） */
   static getDownloaders(): Downloader[] {
     return PreloadService.cachedDownloaders.slice();
-  }
-
-  /** 获取缓存的速度数据（副本） */
-  static getSpeeds(): Map<string, DownloaderSpeedData> {
-    return new Map(PreloadService.cachedSpeeds);
-  }
-
-  /** 更新缓存的速度数据（WS 帧到达时调用，保持缓存最新） */
-  static updateSpeed(downloaderId: string, data: DownloaderSpeedData): void {
-    PreloadService.cachedSpeeds.set(downloaderId, data);
   }
 
   /** 更新缓存的下载器列表（下拉刷新时调用） */
@@ -74,7 +63,6 @@ export class PreloadService {
     PreloadService.revision++;
     PreloadService.preloading = false;
     PreloadService.cachedDownloaders = [];
-    PreloadService.cachedSpeeds = new Map();
     PreloadService.hasData = false;
   }
 }

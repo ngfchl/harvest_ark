@@ -64,6 +64,8 @@ export class API {
   static readonly DOWNLOADER_MAIN = '/api/option/downloaders/main/';
   static readonly DOWNLOADER_CONTROL = '/api/option/downloaders/control/';
   static readonly DOWNLOADER_REAPEAT = '/api/option/repeat';
+  static readonly DOWNLOADER_REPLACE_TRACKERS = '/api/option/downloaders/trackers/replace/';
+  static readonly DOWNLOADER_REPLACE_DOMAIN = '/api/option/downloaders/trackers/replace-domain';
   static readonly DOWNLOADER_TOGGLE_LIMIT = '/api/option/downloaders/toggle_speed_limit/';
   static readonly MYSITE_SIGNIN = '/api/mysite/sign/';
   static readonly MYSITE_REPEAT = '/api/mysite/repeat/';

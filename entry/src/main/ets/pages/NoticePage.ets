@@ -10,7 +10,8 @@ import { AppState } from '../state/AppState';
 import { AppTheme } from '../common/AppTheme';
 import { SafeArea } from '../common/SafeArea';
 import { EmptyView, ErrorView, LoadingView } from '../components/Widgets';
-import { ActionLink } from '../components/PageControls';
+import { ActionLink, confirmAction } from '../components/PageControls';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 /**
  * 消息通知历史页：通知列表、全部已读、删除全部、单条已读/删除。
@@ -19,6 +20,7 @@ import { ActionLink } from '../components/PageControls';
 @Entry
 @Component
 struct NoticePage {
+  private listScroller: ListScroller = new ListScroller();
   @State expanded: number = -1;
   @State notices: NoticeItem[] = [];
   @State unreadCount: number = 0;
@@ -83,6 +85,27 @@ struct NoticePage {
     AppState.I.unreadNoticeCount = this.unreadCount;
     AppStorage.setOrCreate('noticeUnread', this.unreadCount);
     NoticeDelivery.sync(this.notices).catch(() => {});
+  }
+
+  private expandNotice(item: NoticeItem): void {
+    this.expanded = this.expanded === item.id ? -1 : item.id;
+    if (!item.read) this.markRead(item);
+  }
+
+  private async confirmDelete(item: NoticeItem): Promise<void> {
+    if (await confirmAction(this.getUIContext(), '删除通知', '确定删除这条通知？', true)) this.deleteOne(item);
+  }
+
+  @Builder
+  private noticeSwipeStart(item: NoticeItem) {
+    ListSwipeAction(this.expanded === item.id ? '收起' : '展开', false, false,
+      () => performSwipeAction(this.listScroller, () => this.expandNotice(item)))
+  }
+
+  @Builder
+  private noticeSwipeEnd(item: NoticeItem) {
+    ListSwipeAction('删除', true, item.id <= 0,
+      () => performSwipeAction(this.listScroller, () => this.confirmDelete(item)))
   }
 
   private async markRead(item: NoticeItem): Promise<void> {
@@ -287,11 +310,14 @@ struct NoticePage {
           ActionLink({ label: '重试', action: () => this.load() })
         }.padding({ left: 32, right: 32 })
       } else if (!this.filteredNotices().length) {
-        EmptyView(this.notices.length ? '没有符合筛选的通知' : '暂无通知')
+        ListRefresh({ refresh: () => this.load() }) {
+          EmptyView(this.notices.length ? '没有符合筛选的通知' : '暂无通知')
+        }
         Text(this.notices.length ? '切换筛选条件查看其他通知' : '新的通知会显示在这里')
           .fontSize(13).fontColor(AppTheme.currentTextMuted)
       } else {
-        List({ space: 10 }) {
+        ListRefresh({ refresh: () => this.load() }) {
+        List({ space: 10, scroller: this.listScroller }) {
           ForEach(this.filteredNotices(), (item: NoticeItem, index: number) => {
             ListItem() {
               Column({ space: 10 }) {
@@ -406,7 +432,7 @@ struct NoticePage {
               .border({ width: item.read ? 0.5 : 1, color: item.read ? AppTheme.currentBorder : AppTheme.tint(AppTheme.currentAccent, '40') })
               .shadow({ radius: 6, color: AppTheme.currentShadow, offsetY: 2 })
               .width('100%')
-            }
+            }.swipeAction({ start: this.noticeSwipeStart(item), end: this.noticeSwipeEnd(item), edgeEffect: SwipeEdgeEffect.Spring })
           }, (item: NoticeItem, index: number) => `${item.id}-${item.read}-${item.createdAt}-${index}`)
         }
         .listDirection(Axis.Vertical)
@@ -414,6 +440,7 @@ struct NoticePage {
         .padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
         .layoutWeight(1)
         .width('100%')
+        }
       }
     }
     .width('100%')

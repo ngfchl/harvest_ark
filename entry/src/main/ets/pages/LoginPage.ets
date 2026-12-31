@@ -8,6 +8,7 @@ import { Http, HttpError } from '../common/Http';
 import { API } from '../common/Api';
 import { SetupSheet } from '../components/SetupSheet';
 import { EmptyView } from '../components/Widgets';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 /**
  * 登录页：服务器地址 + 用户名 + 密码，支持历史账号快速切换。
@@ -29,6 +30,7 @@ export struct LoginPage {
   @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @StorageLink('loginMessage') loginMessage: string = '';
   private historyRevision: number = 0;
+  private listScroller: ListScroller = new ListScroller();
 
   aboutToDisappear(): void {
     this.historyRevision++;
@@ -42,6 +44,19 @@ export struct LoginPage {
     this.server = AppConfig.baseUrl;
     this.showHistory = AppStorage.get<boolean>('chooseAccount') ?? false;
     AppStorage.setOrCreate('chooseAccount', false);
+  }
+
+  @Builder
+  private loginHistorySwipeStart(h: LoginHistoryEntry) {
+    ListSwipeAction('使用', false, false, () => performSwipeAction(this.listScroller, () => this.applyHistory(h)))
+  }
+
+  @Builder
+  private loginHistorySwipeEnd(h: LoginHistoryEntry) {
+    ListSwipeAction('删除', true, false, () => performSwipeAction(this.listScroller, async () => {
+      await AppState.I.forgetHistory(h);
+      this.refreshHistory();
+    }))
   }
 
   private refreshHistory(): void {
@@ -296,7 +311,8 @@ export struct LoginPage {
             if (this.historyList.length === 0) {
               EmptyView('暂无历史登录记录')
             } else {
-              List({ space: 8 }) {
+              ListRefresh({ refresh: async () => { this.refreshHistory(); } }) {
+              List({ space: 8, scroller: this.listScroller }) {
                 ForEach(this.historyList, (h: LoginHistoryEntry) => {
                   ListItem() {
                     Row({ space: 12 }) {
@@ -349,10 +365,11 @@ export struct LoginPage {
                     .borderRadius(12)
                     .backgroundColor(AppTheme.currentCardBackground)
                     .border({ width: 0.5, color: AppTheme.currentBorder })
-                  }
+                  }.swipeAction({ start: this.loginHistorySwipeStart(h), end: this.loginHistorySwipeEnd(h), edgeEffect: SwipeEdgeEffect.Spring })
                 }, (h: LoginHistoryEntry) => `${h.server}|${h.username}`)
               }
               .height(200)
+              }
             }
           }
           .width('100%')
@@ -366,7 +383,7 @@ export struct LoginPage {
     .height('100%')
     .backgroundColor(AppTheme.currentBackground)
     .bindSheet(this.showSetup, this.setupSheet(), { radius: AppTheme.sheetRadius,
-      height: SheetSize.LARGE, showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => { this.showSetup = false; this.defaults = {}; }
+      height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => { this.showSetup = false; this.defaults = {}; }
     })
   }
 }

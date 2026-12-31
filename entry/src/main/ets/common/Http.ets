@@ -22,14 +22,17 @@ type ParamMap = Record<string, string>;
 export class HttpLineStream {
   private client: http.HttpRequest | null = null;
   private finish: (() => void) | null = null;
+  private abort: (() => void) | null = null;
   cancelled: boolean = false;
 
   cancel(): void {
     this.cancelled = true;
+    this.abort?.();
     this.release();
   }
 
   private release(): void {
+    this.abort = null;
     this.finish?.();
     this.finish = null;
     this.client?.destroy();
@@ -37,12 +40,17 @@ export class HttpLineStream {
   }
 
   async read(url: string, header: ParamMap, body: string | undefined, onLine: (line: string) => void): Promise<number> {
+    if (this.cancelled) return 0;
     const client = http.createHttp();
     this.client = client;
     const decoder = util.TextDecoder.create('utf-8');
     let pending = '';
     const ended = new Promise<void>((resolve) => {
       this.finish = resolve;
+    });
+    // 首个响应头之前停止时，不能依赖被 destroy 的请求再回调。
+    const aborted = new Promise<number>((resolve) => {
+      this.abort = () => resolve(0);
     });
     try {
       client.on('dataReceive', (chunk: ArrayBuffer) => {
@@ -63,7 +71,7 @@ export class HttpLineStream {
           this.finish?.();
         }
       });
-      const status = await client.requestInStream(url, {
+      const response = client.requestInStream(url, {
         method: body === undefined ? http.RequestMethod.GET : http.RequestMethod.POST,
         header: header,
         extraData: body,
@@ -71,6 +79,7 @@ export class HttpLineStream {
         connectTimeout: 15000,
         readTimeout: 90000
       });
+      const status = await Promise.race([response, aborted]);
       if (status >= 200 && status < 300) {
         await ended;
         if (!this.cancelled && pending.trim()) {
@@ -230,8 +239,10 @@ export class Http {
         headers['Accept'] = 'text/event-stream';
         headers['Accept-Encoding'] = 'identity';
         headers['Cache-Control'] = 'no-cache';
+        let receivedEvent = false;
         const status = await stream.read(url, headers, body, (line: string) => {
           if (session === Http.session) {
+            if (line.startsWith('event:') || line.startsWith('data:')) receivedEvent = true;
             onLine(line);
           }
         });
@@ -241,6 +252,9 @@ export class Http {
         }
         if (stream.cancelled || (status >= 200 && status < 300)) {
           return;
+        }
+        if (body !== undefined && receivedEvent) {
+          throw new HttpError(status, '流式响应中断，服务端可能已经执行，请先检查历史记录');
         }
         if (status === 401 && attempt === 1) await Http.expire(session, token);
         if (status !== 401 || attempt !== 0 || !await Http.refresh(token) || session !== Http.session) {
@@ -363,10 +377,11 @@ export class Http {
         usingCache: false,
         expectDataType: http.HttpDataType.STRING,
         // 下载器全量列表和分文件明细可能远超系统默认的 5 MiB。
-        maxLimit: path.startsWith(API.DOWNLOADER_MAIN) || path.startsWith(API.DOWNLOADER_TORRENT_DETAIL) ?
+        maxLimit: path.startsWith(API.DOWNLOADER_MAIN) || path.startsWith(API.DOWNLOADER_TORRENT_DETAIL) ||
+          path.startsWith(API.QB_RSS + '/') ?
           64 * 1024 * 1024 : 5 * 1024 * 1024,
         readTimeout: path.startsWith('/api/ai/') || path.startsWith('/api/setup/') ||
-          path.startsWith(API.SUB_RSS) || path === API.DOCKER_UPDATE ? 120000 : 30000,
+          path.startsWith(API.SUB_RSS) || path.startsWith(API.PUSH_TORRENT_URL + '/') || path === API.DOCKER_UPDATE ? 120000 : 30000,
       });
       if (session !== Http.session) {
         throw new HttpError(-1, '账号已切换');

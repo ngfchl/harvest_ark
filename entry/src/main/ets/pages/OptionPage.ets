@@ -9,6 +9,8 @@ import { PageBar, TabStrip, RetryPanel, ActionLink } from '../components/PageCon
 import { FormField, FormSwitch } from '../components/FormControls';
 import { ToolPanel } from '../components/ToolPanel';
 import { OPTION_DEFS, OptionItem, OptionFieldDef, OptionSwitchDef } from '../model/Options';
+import { Clipboard } from '../common/Clipboard';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 type JsonMap = Record<string, Object>;
 
@@ -145,6 +147,18 @@ struct OptionPage {
     this.load();
   }
 
+  private listScroller: ListScroller = new ListScroller();
+
+  @Builder
+  private optionSwipeStart(item: OptionItem) {
+    ListSwipeAction('复制', false, false, () => performSwipeAction(this.listScroller, async () => { await Clipboard.copy(item.definition.title); }))
+  }
+
+  @Builder
+  private optionSwipeEnd(item: OptionItem) {
+    ListSwipeAction('刷新', false, this.loading, () => performSwipeAction(this.listScroller, () => this.load()))
+  }
+
   private async load(): Promise<void> {
     this.error = '';
     this.loading = true;
@@ -181,12 +195,14 @@ struct OptionPage {
           if (!this.visibleOptions().length) {
             Text('未找到匹配的配置').fontColor(AppTheme.currentTextMuted).margin({ top: 24 })
           }
-          List({ space: 10 }) {
+          ListRefresh({ refresh: () => this.load() }) {
+          List({ space: 10, scroller: this.listScroller }) {
             ForEach(this.visibleOptions(), (option: OptionItem) => {
-              ListItem() { OptionCard({ item: option }) }
+              ListItem() { OptionCard({ item: option }) }.swipeAction({ start: this.optionSwipeStart(option), end: this.optionSwipeEnd(option), edgeEffect: SwipeEdgeEffect.Spring })
             }, (option: OptionItem) => option.definition.name === 'wechat_bot_push' ?
               `wechat_bot_push-${this.botRevision}` : option.definition.name)
-          }.width('100%').layoutWeight(1)
+          }.width('100%').height('100%')
+          }
         }
       }.layoutWeight(1).width('100%').padding({ left: 14, right: 14, bottom: SafeArea.bottomPadding + 12 })
       .visibility(this.tab === 0 ? Visibility.Visible : Visibility.None)

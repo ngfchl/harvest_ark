@@ -3,6 +3,7 @@ import { AppConfig } from './AppConfig';
 import { AppState } from '../state/AppState';
 import { Logger } from './Logger';
 import { Http } from './Http';
+import { API } from './Api';
 
 type Frame = Record<string, Object>;
 
@@ -12,6 +13,7 @@ export class WsClient {
   private path: string = '';
   private params: Frame = {};
   private connected: boolean = false;
+  private lastFrame: number = 0;
   private closed: boolean = true;
   private reconnectTimer: number = -1;
   private onMessage: ((data: Frame) => void) | null = null;
@@ -21,6 +23,7 @@ export class WsClient {
     onStatus?: (connected: boolean) => void): void {
     this.disconnect();
     this.closed = false;
+    this.lastFrame = Date.now();
     Http.addSessionCleanup(this.sessionCleanup);
     this.path = path;
     this.params = { 'interval': interval };
@@ -51,6 +54,7 @@ export class WsClient {
           return;
         }
         this.connected = true;
+        this.lastFrame = Date.now();
         this.onStatus?.(true);
         socket.send(JSON.stringify(this.params), (sendError) => {
           if (socket === this.socket && sendError) {
@@ -65,7 +69,10 @@ export class WsClient {
         try {
           const frame = JSON.parse(data) as Frame;
           const payload = frame['data'];
-          if (Number(frame['code']) === 0 && payload && typeof payload === 'object') {
+          // 速度流的单台离线消息是 code=-1，data 仍含该下载器的 online=false。
+          const offline = this.path === API.DOWNLOADER_STATUS_WS && Number(frame['code']) === -1;
+          if ((Number(frame['code']) === 0 || offline) && payload && typeof payload === 'object') {
+            this.lastFrame = Date.now();
             this.onMessage?.(payload as Frame);
           }
         } catch {
@@ -130,6 +137,13 @@ export class WsClient {
     this.onMessage = null;
     this.onStatus = null;
     this.release();
+  }
+
+  reconnectIfSilent(maxAge: number): boolean {
+    if (this.closed || !this.connected || Date.now() - this.lastFrame < maxAge) return false;
+    Logger.info('[WS] 数据静默超时，重新订阅');
+    this.retry();
+    return true;
   }
 
   get isConnected(): boolean {

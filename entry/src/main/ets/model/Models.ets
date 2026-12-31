@@ -325,12 +325,16 @@ export class Downloader {
     }
     d.url = String(json['external_host'] ?? json['url'] ?? '');
     d.username = String(json['username'] ?? '');
-    d.password = String(json['password'] ?? '');
+    // 编辑时仅提交新输入的密码，列表及预加载缓存不持有服务端密码。
     d.clientType = String(json['client_type'] ?? json['clientType'] ??
       (d.category.toLowerCase() === 'tr' ? 'transmission' : 'qbittorrent')).toLowerCase();
     d.isActive = json['is_active'] === undefined && json['isActive'] === undefined ||
       ModelsSafe.bool(json, ['is_active', 'isActive']);
     return d;
+  }
+
+  get participates(): boolean {
+    return !this.brush;
   }
 
   /** WS 推送用的 key，格式: name-id-category（对应 Flutter wsKey） */
@@ -698,6 +702,7 @@ export class NoticeItem {
 
 /** 豆瓣影视条目，对应 modules/news/douban/model/*.dart 的统一展示字段 */
 export class DoubanItem {
+  cookie: string = '';
   kind: string = '';
   id: string = '';
   title: string = '';
@@ -715,6 +720,7 @@ export class DoubanItem {
     else if (kind === 'movie' || kind === 'tv') item.kind = kind;
     item.title = item.title || String(target['name'] || '');
     item.poster = String(target['cover_url'] || item.poster || target['avatar_url'] || '');
+    item.cookie = ModelsSafe.str(json, ['cookie']) || ModelsSafe.str(target, ['cookie']) || item.cookie;
     item.subtitle = item.subtitle || String(target['abstract'] ?? json['type_name'] ?? '');
     return item;
   }
@@ -725,6 +731,7 @@ export class DoubanItem {
     d.id = String(json['id'] ?? match?.[1] ?? '');
     d.title = String(json['title'] ?? '');
     d.poster = String(json['poster'] ?? '');
+    d.cookie = ModelsSafe.str(json, ['cookie']);
     d.rating = String(json['rating_num'] ?? json['rating'] ?? '');
     const subs = json['quote'] || json['subtitle'];
     if (Array.isArray(subs)) {
@@ -740,6 +747,7 @@ export class DoubanItem {
     d.id = String(json['id'] ?? '');
     d.title = String(json['title'] ?? '');
     d.poster = String(json['cover'] ?? json['poster'] ?? '');
+    d.cookie = ModelsSafe.str(json, ['cookie']);
     d.rating = String(json['rate'] ?? '');
     d.subtitle = String(json['episodes_info'] ?? '');
     return d;
@@ -758,6 +766,7 @@ export class DoubanItem {
       d.rating = String((rating as Record<string, Object>)['value'] ?? '');
     }
     d.year = String(json['year'] ?? json['release_date'] ?? '');
+    d.cookie = ModelsSafe.str(json, ['cookie']);
     d.subtitle = String(json['card_subtitle'] ?? '');
     return d;
   }
@@ -773,6 +782,7 @@ export class DoubanItem {
       d.subtitle = (types as Array<string>).join(' / ');
     }
     d.year = String(json['release_date'] ?? '');
+    d.cookie = ModelsSafe.str(json, ['cookie']);
     return d;
   }
 
@@ -790,15 +800,22 @@ export class DownloaderSpeedData {
   downloaderId: string = '';
   info: DownloaderInfo = new DownloaderInfo();
   online: boolean = false;
+  available: boolean = false;
 
   static fromJson(id: string, json: Record<string, Object>): DownloaderSpeedData {
     const d = new DownloaderSpeedData();
     d.downloaderId = id;
     // WS 帧结构: {data: {info: {...}, prefs: {...}}, online: bool}
-    d.online = json['online'] !== false && json['online'] !== 0;
+    d.online = (json['online'] === undefined || ModelsSafe.bool(json, ['online'])) &&
+      (json['succeed'] === undefined || ModelsSafe.bool(json, ['succeed']));
+    if (!d.online || json['status_error']) return d;
     const payload = DownloaderSpeedData.pick(json, ['data']) ?? json;
     const infoJson = DownloaderSpeedData.pick(payload, ['info', 'status', 'server_state']) ?? payload;
     const prefs = DownloaderSpeedData.pick(payload, ['prefs', 'preferences']);
+    d.available = !payload['status_error'] && ['dl_info_speed', 'up_info_speed', 'downloadSpeed', 'uploadSpeed',
+      'download_speed', 'upload_speed', 'dl_speed', 'up_speed', 'torrentCount', 'torrent_count', 'torrents_num']
+      .some(key => infoJson[key] !== undefined);
+    if (!d.available) return d;
     d.info = DownloaderInfo.fromJson(infoJson, prefs ?? {});
     if (!d.info.version) {
       d.info.version = ModelsSafe.str(payload, ['version', 'qb_version', 'app_version']);
@@ -832,7 +849,7 @@ export class DownloaderInfo {
   version: string = '';
   uploadLimit: number = 0;
   downloadLimit: number = 0;
-  speedLimitEnabled: boolean = false;
+  alternativeSpeedKnown: boolean = false;
   alternativeSpeedEnabled: boolean = false;
 
   static fromJson(json: Record<string, Object>, prefs: Record<string, Object> = {}): DownloaderInfo {
@@ -841,11 +858,11 @@ export class DownloaderInfo {
     // Transmission 字段: downloadSpeed / uploadSpeed / cumulative-stats.downloadedBytes... / torrentCount...
     i.downloadSpeed = Number(json['dl_info_speed'] ?? json['downloadSpeed'] ?? json['download_speed'] ?? json['dl_speed'] ?? 0);
     i.uploadSpeed = Number(json['up_info_speed'] ?? json['uploadSpeed'] ?? json['upload_speed'] ?? json['up_speed'] ?? 0);
-    i.activeTorrentCount = Number(json['active_torrents'] ?? json['activeTorrentCount'] ?? 0);
+    i.activeTorrentCount = Number(json['active_torrents'] ?? json['activeTorrentCount'] ?? json['active_torrent_count'] ?? 0);
     // 总数：QB 用 torrents_num / QB 也有 total；TR 用 torrentCount
     i.totalTorrentCount = Number(json['torrents_num'] ?? json['torrentCount'] ?? json['totalTorrentCount'] ?? json['torrent_count'] ?? 0);
-    i.pausedTorrentCount = Number(json['paused_torrents'] ?? json['pausedTorrentCount'] ?? 0);
-    i.freeSpace = Number(json['free_space_on_disk'] ?? json['freeSpace'] ?? 0);
+    i.pausedTorrentCount = Number(json['paused_torrents'] ?? json['pausedTorrentCount'] ?? json['paused_torrent_count'] ?? 0);
+    i.freeSpace = Number(json['free_space_on_disk'] ?? json['freeSpace'] ?? prefs['download-dir-free-space'] ?? prefs['download_dir_free_space'] ?? 0);
     // 分享率：QB 用 global_ratio / real_share_ratio；TR 无直接字段
     i.ratio = Number(json['global_ratio'] ?? json['real_share_ratio'] ?? json['ratio'] ?? 0);
     // 累计：QB 用 alltime_dl / alltime_ul；TR 用 cumulative-stats.downloadedBytes / uploadedBytes
@@ -853,54 +870,42 @@ export class DownloaderInfo {
     i.uploadedSession = DownloaderInfo.cumulative(json, ['alltime_ul', 'uploadedSession', 'total_uploaded']);
     i.connectionStatus = String(json['connection_status'] ?? json['connectionStatus'] ?? '');
     i.version = ModelsSafe.str(prefs, ['version', 'qb_version', 'app_version']) || String(json['version'] ?? '');
-    // 限速：QB 用 up_rate_limit / dl_rate_limit / use_alt_speed_limits
-    i.uploadLimit = Number(json['up_rate_limit'] ?? json['up_limit'] ?? json['uploadLimit'] ?? json['upload_speed_limit'] ?? 0);
-    i.downloadLimit = Number(json['dl_rate_limit'] ?? json['dl_limit'] ?? json['downloadLimit'] ?? json['download_speed_limit'] ?? 0);
     const alternateKeys = ['use_alt_speed_limits', 'useAlternativeSpeedLimits', 'alternative_speed_enabled',
-      'alternativeSpeedEnabled', 'alt-speed-enabled', 'altSpeedEnabled', 'slow_mode', 'slowMode'];
-    i.alternativeSpeedEnabled = alternateKeys.some(key => json[key] !== undefined) ?
-      ModelsSafe.bool(json, alternateKeys) : ModelsSafe.bool(prefs, alternateKeys);
-    if (prefs['speed-limit-up-enabled'] !== undefined || prefs['alt-speed-enabled'] !== undefined) {
-      i.uploadLimit = 1024 * (i.alternativeSpeedEnabled ? Number(prefs['alt-speed-up'] ?? 0) :
-        prefs['speed-limit-up-enabled'] ? Number(prefs['speed-limit-up'] ?? 0) : 0);
-      i.downloadLimit = 1024 * (i.alternativeSpeedEnabled ? Number(prefs['alt-speed-down'] ?? 0) :
-        prefs['speed-limit-down-enabled'] ? Number(prefs['speed-limit-down'] ?? 0) : 0);
+      'alternativeSpeedEnabled', 'alt-speed-enabled', 'alt_speed_enabled', 'altSpeedEnabled', 'slow_mode', 'slowMode'];
+    const mode = alternateKeys.some(key => json[key] !== undefined) ? json : prefs;
+    i.alternativeSpeedKnown = alternateKeys.some(key => mode[key] !== undefined && mode[key] !== null);
+    i.alternativeSpeedEnabled = ModelsSafe.bool(mode, alternateKeys);
+    const tr = ['speed-limit-up-enabled', 'speed-limit-down-enabled', 'alt-speed-enabled',
+      'speed_limit_up_enabled', 'speed_limit_down_enabled', 'alt_speed_enabled'].some(key => prefs[key] !== undefined);
+    if (tr) {
+      const units = prefs['units'] as Record<string, Object> | undefined;
+      const unit = Number(units?.['speed-bytes'] ?? units?.['speed_bytes']) === 1024 ? 1024 : 1000;
+      i.uploadLimit = unit * DownloaderInfo.trLimit(prefs, 'up', i.alternativeSpeedEnabled);
+      i.downloadLimit = unit * DownloaderInfo.trLimit(prefs, 'down', i.alternativeSpeedEnabled);
     } else {
-      i.uploadLimit = i.uploadLimit || Number(prefs[i.alternativeSpeedEnabled ? 'alt_up_limit' : 'up_limit'] ?? 0);
-      i.downloadLimit = i.downloadLimit || Number(prefs[i.alternativeSpeedEnabled ? 'alt_dl_limit' : 'dl_limit'] ?? 0);
+      // qB 的实时上限为 B/s，显式 0 表示不限速。只有字段缺失才回退到偏好。
+      i.uploadLimit = parseNumeric(json['up_rate_limit'] ?? json['up_limit'] ?? json['uploadLimit'] ??
+        json['upload_speed_limit'] ?? prefs[i.alternativeSpeedEnabled ? 'alt_up_limit' : 'up_limit']);
+      i.downloadLimit = parseNumeric(json['dl_rate_limit'] ?? json['dl_limit'] ?? json['downloadLimit'] ??
+        json['download_speed_limit'] ?? prefs[i.alternativeSpeedEnabled ? 'alt_dl_limit' : 'dl_limit']);
     }
-    i.speedLimitEnabled = i.alternativeSpeedEnabled || i.uploadLimit > 0 || i.downloadLimit > 0 ||
-      ModelsSafe.bool(json, ['speed_limit_enabled', 'speedLimitEnabled']);
     return i;
   }
 
-  /** 提取累计流量：兼容 QB 平铺字段与 TR 的 cumulative-stats 嵌套对象 */
+  private static trLimit(prefs: Record<string, Object>, direction: string, alternate: boolean): number {
+    const key = (alternate ? 'alt-speed-' : 'speed-limit-') + direction;
+    const alias = key.replace(/-/g, '_');
+    if (!alternate && !ModelsSafe.bool(prefs, [key + '-enabled', alias + '_enabled'])) return 0;
+    return parseNumeric(prefs[key] ?? prefs[alias]);
+  }
+
   private static cumulative(json: Record<string, Object>, keys: string[]): number {
-    // 先尝试平铺字段
-    for (const k of keys) {
-      const v = json[k];
-      if (v !== null && v !== undefined && typeof v === 'number') {
-        return v as number;
-      }
-    }
-    // 再尝试 cumulative-stats 嵌套（Transmission）
-    const stats = json['cumulative-stats'];
-    if (stats !== null && stats !== undefined && typeof stats === 'object') {
-      const s = stats as Record<string, Object>;
-      if (keys.includes('alltime_dl') || keys.includes('downloadedSession') || keys.includes('total_downloaded')) {
-        const v = s['downloadedBytes'];
-        if (v !== null && v !== undefined && typeof v === 'number') {
-          return v as number;
-        }
-      }
-      if (keys.includes('alltime_ul') || keys.includes('uploadedSession') || keys.includes('total_uploaded')) {
-        const v = s['uploadedBytes'];
-        if (v !== null && v !== undefined && typeof v === 'number') {
-          return v as number;
-        }
-      }
-    }
-    return 0;
+    const stats = (json['cumulative-stats'] ?? json['cumulative_stats']) as Record<string, Object> | undefined;
+    const down = keys[0] === 'alltime_dl';
+    const key = keys.find(name => json[name] !== undefined);
+    if (key) return parseNumeric(json[key]);
+    return parseNumeric(down ? stats?.['downloadedBytes'] ?? stats?.['downloaded_bytes'] :
+      stats?.['uploadedBytes'] ?? stats?.['uploaded_bytes']);
   }
 }
 
@@ -949,6 +954,7 @@ export class Torrent {
   downloadDir: string = '';
   labels: string[] = [];
   trackerHost: string = '';
+  trackerHosts: string[] = [];
   addedAt: number = 0;
   magnet: string = '';
   tracker: string = '';
@@ -1043,7 +1049,10 @@ export class Torrent {
     if (t.trackerHost.length === 0) {
       t.trackerHost = t.tracker;
     }
+    t.trackerHosts = ModelsSafe.strList(json, ['trackerHosts']);
     t.trackerHost = t.trackerHost.replace(/^\w+:\/\//, '').split(/[/?#]/)[0].split('@').pop() ?? '';
+    if (t.trackerHost && !t.trackerHosts.includes(t.trackerHost)) t.trackerHosts.unshift(t.trackerHost);
+    if (!t.trackerHost) t.trackerHost = t.trackerHosts[0] ?? '';
     return t;
   }
 }

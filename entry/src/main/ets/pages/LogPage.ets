@@ -12,6 +12,7 @@ import { PageBar, confirmAction } from '../components/PageControls';
 import { LoadingView } from '../components/Widgets';
 import { logKey, mergeLogs, logRetryDelay, LOG_CACHE_LIMIT, LOG_RETRY_LIMIT } from '../model/LogStream';
 import { redactLog } from '../model/Redaction';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 type JsonMap = Record<string, Object>;
 
@@ -96,7 +97,7 @@ struct LogPage {
   private stream: HttpLineStream | null = null;
   private retry: number = 0;
   private cache: LogLine[] = [];
-  private scroller: Scroller = new Scroller();
+  private scroller: ListScroller = new ListScroller();
 
   onPageShow(): void {
     if (!AccessControl.enterPage(this.getUIContext())) return;
@@ -276,6 +277,17 @@ struct LogPage {
     }
   }
 
+  @Builder
+  private logSwipeStart(line: LogLine) {
+    ListSwipeAction('复制', false, false, () => performSwipeAction(this.scroller, async () => { await Clipboard.copy(line.text); }))
+  }
+
+  @Builder
+  private logSwipeEnd(line: LogLine) {
+    ListSwipeAction('清空', true, !this.rows.length,
+      () => performSwipeAction(this.scroller, () => this.clear()))
+  }
+
   private async clear(): Promise<void> {
     if (await confirmAction(this.getUIContext(), '清空应用日志', '只清空本次运行期间记录的本机日志。', true)) {
       Logger.clear();
@@ -384,6 +396,7 @@ struct LogPage {
       if (!this.rows.length && this.busy) {
         LoadingView()
       } else {
+        ListRefresh({ refresh: async () => { this.restart(); } }) {
         List({ space: 6, scroller: this.scroller }) {
           if (this.older && this.cache.length < LOG_CACHE_LIMIT) {
             ListItem() {
@@ -402,14 +415,15 @@ struct LogPage {
               Text(line.text).fontSize(this.fontSize).lineHeight(this.fontSize + 6).fontFamily('monospace')
                 .fontColor(this.color(line)).copyOption(CopyOptions.LocalDevice)
                 .padding(10).width('100%').backgroundColor(AppTheme.currentCardBackground).borderRadius(10)
-            }
+            }.swipeAction({ start: this.logSwipeStart(line), end: this.logSwipeEnd(line), edgeEffect: SwipeEdgeEffect.Spring })
           }, (line: LogLine) => `${this.source}-${logKey(line)}`)
-        }.layoutWeight(1).width('100%').padding({ left: 12, right: 12, bottom: SafeArea.bottomPadding + 12 })
-          .maintainVisibleContentPosition(true)
-          .onScrollStop(() => {
-            if (!this.scroller.isAtEnd()) this.following = false;
-            else if (this.following) this.unread = 0;
-          })
+        }.height('100%').width('100%').padding({ left: 12, right: 12, bottom: SafeArea.bottomPadding + 12 })
+        .maintainVisibleContentPosition(true)
+        .onScrollStop(() => {
+          if (!this.scroller.isAtEnd()) this.following = false;
+          else if (this.following) this.unread = 0;
+        })
+        }
       }
     }.width('100%').height('100%').backgroundColor(AppTheme.currentBackground)
   }

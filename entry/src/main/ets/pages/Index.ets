@@ -7,6 +7,7 @@ import { Prefs } from '../common/Prefs';
 import { AppState } from '../state/AppState';
 import { ImageProxy } from '../common/ImageProxy';
 import { PreloadService } from '../common/PreloadService';
+import { Logger } from '../common/Logger';
 import { LoginPage } from './LoginPage';
 import { ShellPage } from './ShellPage';
 
@@ -61,23 +62,31 @@ struct Index {
   }
 
   private async init(): Promise<void> {
-    const context = getContext(this) as common.UIAbilityContext;
-    NoticeDelivery.init(context);
-    await Prefs.init(context);
-    await AppConfig.init(context);
-    await AppConfig.loadImageProxy(context);
-    ImageProxy.setProxy(AppConfig.getImageProxy());
-    await AppState.I.loadLoginHistory();
-    await AppState.I.restore(context);
-    this.loggedIn = AppState.I.auth.loggedIn;
-    // 登录态下启动预加载下载器全量数据，下载页秒开
-    if (this.loggedIn) {
-      PreloadService.preloadDownloaders();
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      NoticeDelivery.init(context);
+      await Prefs.init(context);
+      await AppConfig.init(context);
+      await AppConfig.loadImageProxy(context);
+      ImageProxy.setProxy(AppConfig.getImageProxy());
+      await AppState.I.loadLoginHistory();
+      await AppState.I.restore(context);
+    } catch {
+      Logger.error('应用初始化失败');
+      if (!AppState.I.auth.loggedIn) {
+        AppStorage.setOrCreate('loginMessage', '启动初始化失败，请检查服务器和网络后重试');
+      }
+    } finally {
+      this.loggedIn = AppState.I.auth.loggedIn;
+      // 初始化失败也应离开启动页，保留会话或进入登录页重试。
+      if (this.loggedIn) {
+        PreloadService.preloadDownloaders();
+      }
+      this.ready = true;
+      this.openNotice();
+      const warning = AppStorage.get<string>('credentialWarning');
+      if (warning) promptAction.showToast({ message: warning });
     }
-    this.ready = true;
-    this.openNotice();
-    const warning = AppStorage.get<string>('credentialWarning');
-    if (warning) promptAction.showToast({ message: warning });
   }
 
   private openNotice(): void {

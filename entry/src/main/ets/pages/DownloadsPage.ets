@@ -2,28 +2,33 @@ import { promptAction, router } from '@kit.ArkUI';
 import { Http } from '../common/Http';
 import { API } from '../common/Api';
 import { WsClient } from '../common/WsClient';
-import { Logger } from '../common/Logger';
+import { ScreenshotService, ScreenshotTarget } from '../common/Screenshot';
+import { ActionLink, confirmAction, MoreIconButton } from '../components/PageControls';
+import { downloaderFlag, downloaderSummary, downloaderTotalSpeed, DownloaderStatus, DownloaderTotalSpeed } from '../model/DownloaderStatus';
 import { PreloadService } from '../common/PreloadService';
 import { Downloader, DownloaderSpeedData } from '../model/Models';
 import { AppTheme } from '../common/AppTheme';
 import { EmptyView, ErrorView, LoadingView, formatSize, formatSpeed } from '../components/Widgets';
 import { SafeArea } from '../common/SafeArea';
+import { TrackerDomainSheet } from '../components/TrackerDomainSheet';
+import { DownloaderPreferencesSheet } from '../components/DownloaderPreferencesSheet';
 import { DownloaderEditor } from '../components/DownloaderEditor';
 import { CategorySheet } from '../components/CategorySheet';
 import { PushTorrentSheet } from '../components/PushTorrentSheet';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 enum DownloadPanel {
-  Push, Edit, Categories
+  Push, Edit, Categories, Preferences, Domains, Active, Repeat, Remove, Limit
 }
 
-/**
- * 下载器卡片（独立 @ComponentV2）：接收 downloader 与 speed 对象。
- * 配合 ForEach 速度感知 key：数据变化 → key 变化 → 卡片重建传入新 speed。
- */
+type JsonMap = Record<string, Object>;
+
 @ComponentV2
 struct DownloaderCardItem {
   @Require @Param downloader: Downloader;
   @Require @Param speed: DownloaderSpeedData | undefined;
+  @Param privacy: boolean = false;
+  @Param capturing: boolean = false;
   @Event onPanel: (panel: DownloadPanel, downloader: Downloader) => void = () => {};
   @Local menuVisible: boolean = false;
 
@@ -35,28 +40,8 @@ struct DownloaderCardItem {
     return this.downloader.clientType === 'transmission' ? 'TR' : 'QB';
   }
 
-  private typeName(): string {
-    return this.downloader.clientType === 'transmission' ? 'Transmission' : 'qBittorrent';
-  }
-
   private get online(): boolean {
-    return this.speed !== undefined;
-  }
-
-  private uploadedText(): string {
-    return this.speed !== undefined ? formatSize(this.speed.info.uploadedSession) : '0 B';
-  }
-
-  private downloadedText(): string {
-    return this.speed !== undefined ? formatSize(this.speed.info.downloadedSession) : '0 B';
-  }
-
-  private uploadSpeedText(): string {
-    return this.speed !== undefined ? formatSpeed(this.speed.info.uploadSpeed) : '--';
-  }
-
-  private downloadSpeedText(): string {
-    return this.speed !== undefined ? formatSpeed(this.speed.info.downloadSpeed) : '--';
+    return this.downloader.isActive && this.speed?.available === true;
   }
 
   private isUploading(): boolean {
@@ -67,26 +52,16 @@ struct DownloaderCardItem {
     return this.speed !== undefined && this.speed.info.downloadSpeed > 0;
   }
 
-  private uploadLimitText(): string {
-    const limit = this.speed !== undefined ? this.speed.info.uploadLimit : 0;
-    return limit > 0 ? formatSpeed(limit) : '不限速';
+  private stateLabel(): string {
+    if (!this.downloader.isActive) return '已停用';
+    if (!this.speed) return '等待实时连接';
+    return this.speed.online ? '暂未收到速度数据' : '下载器离线';
   }
 
-  private downloadLimitText(): string {
-    const limit = this.speed !== undefined ? this.speed.info.downloadLimit : 0;
-    return limit > 0 ? formatSpeed(limit) : '不限速';
-  }
-
-  private speedLimitEnabled(): boolean {
-    return this.speed !== undefined && this.speed.info.speedLimitEnabled;
-  }
-
-  private activeCount(): number {
-    return this.speed !== undefined ? this.speed.info.activeTorrentCount : 0;
-  }
-
-  private totalCount(): number {
-    return this.speed !== undefined ? this.speed.info.totalTorrentCount : 0;
+  private openTorrents(): void {
+    router.pushUrl({ url: 'pages/TorrentsPage', params: {
+      'id': Number(this.downloader.id), 'name': this.downloader.name, 'clientType': this.downloader.clientType
+    } as JsonMap });
   }
 
   private freeSpace(): number {
@@ -114,6 +89,7 @@ struct DownloaderCardItem {
       Column()
         .width(4)
         .constraintSize({ minHeight: 100 })
+        .alignSelf(ItemAlign.Stretch)
         .linearGradient({
           direction: GradientDirection.Bottom,
           colors: this.online
@@ -128,8 +104,7 @@ struct DownloaderCardItem {
         Row({ space: 10 }) {
           // 类型徽章（渐变圆形 + 图标）
           Column() {
-            Text(this.downloader.clientType === 'transmission' ? '🧲' : '🌀')
-              .fontSize(16)
+            Text(this.typeLabel()).fontSize(13).fontWeight(FontWeight.Bold).fontColor(Color.White)
           }
           .width(38)
           .height(38)
@@ -143,7 +118,7 @@ struct DownloaderCardItem {
 
           Column({ space: 2 }) {
             Row({ space: 6 }) {
-              Text(this.downloader.name)
+              Text(this.capturing ? '下载器' : this.downloader.name || this.typeLabel() + ' #' + this.downloader.id)
                 .fontSize(15)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(AppTheme.currentTextPrimary)
@@ -169,21 +144,21 @@ struct DownloaderCardItem {
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
-            Text(`${this.typeName()} · ${this.downloader.url}`)
-              .fontSize(10)
-              .fontColor(AppTheme.currentTextMuted)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text((this.downloader.isActive ? '已启用' : '已停用') + ' · ' +
+              (this.downloader.participates ? '参与辅种' : '不参与辅种') +
+              (this.online && this.speed?.info.alternativeSpeedEnabled ? ' · 备用限速' : ''))
+              .fontSize(12).fontColor(AppTheme.currentTextSecondary)
+            if (!this.capturing && !this.privacy && this.downloader.url) {
+              Text(this.downloader.url).fontSize(11).fontColor(AppTheme.currentTextMuted)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
           // ⋯ 操作菜单
-          Text('⋯')
-            .fontSize(14)
-            .fontColor(AppTheme.currentTextMuted)
-            .padding(4)
-            .onClick(() => this.showDownloaderMenu())
+          MoreIconButton({ label: '下载器操作', buttonForeground: AppTheme.currentTextSecondary,
+            action: () => this.showDownloaderMenu() })
 
           // 连接状态圆点
           if (this.online) {
@@ -213,16 +188,10 @@ struct DownloaderCardItem {
     .border({ width: 0.5, color: this.online ? AppTheme.tint(this.typeColor(), '33') : AppTheme.currentBorder })
     .shadow({ radius: this.online ? 12 : 6, color: this.online ? AppTheme.tint(this.typeColor(), '14') : '#0A000000', offsetY: 3 })
     .width('100%')
-    .onClick(() => {
-      // 1:1 对应原项目：点击下载器卡片进入种子管理页
-      router.pushUrl({
-        url: 'pages/TorrentsPage',
-        params: { 'id': Number(this.downloader.id), 'name': this.downloader.name } as Record<string, Object>
-      });
-    })
+    .onClick(() => this.openTorrents())
     .gesture(LongPressGesture().onAction(() => this.showDownloaderMenu()))
     .bindSheet(this.menuVisible, this.downloaderMenuSheet(), { radius: AppTheme.sheetRadius,
-      height: 462,
+      height: SheetSize.FIT_CONTENT, showClose: true,
       backgroundColor: AppTheme.currentCardBackground,
       dragBar: false,
       onDisappear: () => {
@@ -275,34 +244,36 @@ struct DownloaderCardItem {
   /** 下载器菜单 sheet 内容 */
   @Builder
   private downloaderMenuSheet() {
-    Column({ space: 2 }) {
-      Text(this.downloader.name)
-        .fontSize(13)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(AppTheme.currentTextMuted)
-        .padding({ left: 16, top: 14, bottom: 6 })
-        .width('100%')
-      this.menuRow('种子管理', AppTheme.currentTextPrimary, () => {
-        router.pushUrl({
-          url: 'pages/TorrentsPage',
-          params: { 'id': Number(this.downloader.id), 'name': this.downloader.name } as Record<string, Object>
-        });
-      })
-      this.menuRow('推送种子', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Push, this.downloader))
-      this.menuRow('编辑下载器', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Edit, this.downloader))
-      if (this.downloader.clientType !== 'transmission') {
-        this.menuRow('分类与标签', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Categories, this.downloader))
-      }
-      this.menuRow('测试连接', AppTheme.currentTextPrimary, () => this.testConn())
-      this.menuRow('辅种', AppTheme.currentTextPrimary, () => this.repeatDownloader())
-      this.menuRow(this.speedLimitEnabled() ? '关闭限速' : '开启限速', AppTheme.currentTextPrimary, () => {
-        Http.get<Object>(`${API.DOWNLOADER_TOGGLE_LIMIT}${this.downloader.id}`, { 'state': String(!this.speedLimitEnabled()) })
-          .then(() => promptAction.showToast({ message: `${this.downloader.name} 限速模式已切换` }))
-          .catch(() => promptAction.showToast({ message: '限速切换失败' }));
-      })
-    }
-    .width('100%')
-    .padding({ bottom: SafeArea.bottomPadding })
+    Scroll() {
+      Column({ space: 2 }) {
+        Text(this.downloader.name || this.typeLabel() + ' #' + this.downloader.id)
+          .fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppTheme.currentTextPrimary)
+          .padding({ left: 16, top: 14, right: 48, bottom: 10 }).width('100%')
+        this.menuRow('种子管理', AppTheme.currentTextPrimary, () => this.openTorrents())
+        this.menuRow('推送种子', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Push, this.downloader))
+        this.menuRow('编辑下载器', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Edit, this.downloader))
+        if (this.downloader.clientType !== 'transmission') {
+          this.menuRow('内置 RSS', AppTheme.currentTextPrimary, () => {
+            router.pushUrl({ url: 'pages/QbRssPage', params: { 'id': this.downloader.id } as JsonMap });
+          })
+          this.menuRow('分类与标签', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Categories, this.downloader))
+        }
+        this.menuRow('下载器偏好', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Preferences, this.downloader))
+        this.menuRow('替换 Tracker 域名', AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Domains, this.downloader))
+        this.menuRow('测试连接', AppTheme.currentTextPrimary, () => this.testConn())
+        this.menuRow('执行辅种', AppTheme.currentTextPrimary, () => this.repeatDownloader())
+        Divider().color(AppTheme.currentBorder)
+        this.menuRow(this.downloader.isActive ? '停用下载器' : '启用下载器', AppTheme.currentTextPrimary,
+          () => this.onPanel(DownloadPanel.Active, this.downloader))
+        this.menuRow(this.downloader.participates ? '不参与辅种' : '参与辅种', AppTheme.currentTextPrimary,
+          () => this.onPanel(DownloadPanel.Repeat, this.downloader))
+        if (this.online && this.speed?.info.alternativeSpeedKnown) {
+          this.menuRow(this.speed?.info.alternativeSpeedEnabled ? '关闭备用限速' : '开启备用限速',
+            AppTheme.currentTextPrimary, () => this.onPanel(DownloadPanel.Limit, this.downloader))
+        }
+        this.menuRow('删除下载器', AppTheme.danger, () => this.onPanel(DownloadPanel.Remove, this.downloader))
+      }.width('100%').padding({ bottom: SafeArea.bottomPadding + 12 })
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).align(Alignment.Top)
   }
 
   @Builder
@@ -312,24 +283,24 @@ struct DownloaderCardItem {
       if (this.online) {
         // 主指标行：已上传/已下载（累计 + 实时速度大字 + 限速指示）
         Row({ space: 10 }) {
-          this.speedTile('↑', '上传', this.uploadedText(),
-            this.uploadSpeedText(), AppTheme.currentAccent, this.isUploading(),
-            this.uploadLimitText(), this.speedLimitEnabled())
-          this.speedTile('↓', '下载', this.downloadedText(),
-            this.downloadSpeedText(), AppTheme.danger, this.isDownloading(),
-            this.downloadLimitText(), this.speedLimitEnabled())
+          DownloaderRate({ speed: this.speed!, up: true }).layoutWeight(1)
+          DownloaderRate({ speed: this.speed!, up: false }).layoutWeight(1)
         }
         .width('100%')
 
         // 额外指标行（药丸标签）
         Row({ space: 6 }) {
-          this.metricPill('🔥', '活跃', `${this.activeCount()}`, AppTheme.currentAccent)
-          this.metricPill('📦', '总数', `${this.totalCount()}`, AppTheme.currentTextMuted)
+          DownloaderMetric({ icon: '🔥', label: '活跃', value: String(this.speed!.info.activeTorrentCount),
+            color: AppTheme.currentAccent }).layoutWeight(1)
+          DownloaderMetric({ icon: '📦', label: '总数', value: String(this.speed!.info.totalTorrentCount),
+            color: AppTheme.currentTextMuted }).layoutWeight(1)
           if (this.freeSpace() > 0) {
-            this.metricPill('💾', '剩余', formatSize(this.freeSpace()), AppTheme.currentTextMuted)
+            DownloaderMetric({ icon: '💾', label: '剩余', value: formatSize(this.freeSpace()),
+              color: AppTheme.currentTextMuted }).layoutWeight(1)
           }
           if (this.ratio() > 0) {
-            this.metricPill('⚖️', '分享率', this.ratio().toFixed(2), AppTheme.violet)
+            DownloaderMetric({ icon: '⚖️', label: '分享率', value: this.ratio().toFixed(2),
+              color: AppTheme.violet }).layoutWeight(1)
           }
         }
         .width('100%')
@@ -348,11 +319,11 @@ struct DownloaderCardItem {
           .backgroundColor(AppTheme.tint(this.typeColor(), '0D'))
           .border({ width: 1, color: AppTheme.tint(this.typeColor(), '1A') })
 
-          Text('等待实时连接')
+          Text(this.stateLabel())
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppTheme.currentTextSecondary)
-          Text('连接后显示实时速度与累计流量')
+          Text(this.downloader.isActive ? '连接后显示实时速度与累计流量' : '启用后恢复实时状态更新')
             .fontSize(10)
             .fontColor(AppTheme.currentTextMuted)
         }
@@ -373,99 +344,72 @@ struct DownloaderCardItem {
     .border({ width: 0.5, color: AppTheme.tint(this.typeColor(), '1A') })
   }
 
-  @Builder
-  private speedTile(icon: string, label: string, total: string, speed: string, color: string, active: boolean, limitText: string, limitEnabled: boolean) {
+}
+
+// 动态值由子组件订阅。普通 @Builder 的字符串入参只在首次构建时求值。
+@ComponentV2
+struct DownloaderRate {
+  @Require @Param speed: DownloaderSpeedData;
+  @Require @Param up: boolean;
+
+  private get rate(): number { return this.up ? this.speed.info.uploadSpeed : this.speed.info.downloadSpeed; }
+  private get limit(): number { return this.up ? this.speed.info.uploadLimit : this.speed.info.downloadLimit; }
+  private get tint(): string { return this.up ? AppTheme.currentAccent : AppTheme.danger; }
+
+  build() {
     Column({ space: 8 }) {
-      // 标签行：方向图标 + 名称 + 限速锁
       Row({ space: 4 }) {
-        Text(icon)
-          .fontSize(12)
-          .fontColor(active ? color : AppTheme.textDisabled)
-          .fontWeight(FontWeight.Bold)
-        Text(label)
-          .fontSize(11)
-          .fontColor(AppTheme.currentTextMuted)
+        Text(this.up ? '↑' : '↓').fontSize(12).fontWeight(FontWeight.Bold)
+          .fontColor(this.rate > 0 ? this.tint : AppTheme.textDisabled)
+        Text(this.up ? '上传' : '下载').fontSize(11).fontColor(AppTheme.currentTextMuted)
         Blank()
-        if (limitEnabled) {
-          Text('🔒')
-            .fontSize(9)
+        if (this.limit > 0) {
+          Text('🔒').fontSize(9)
         }
-      }
-      .width('100%')
-
-      // 实时速度大字（核心视觉焦点）
-      Text(active ? speed : '--')
-        .fontSize(16)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(active ? color : AppTheme.currentTextPrimary)
-        .maxLines(1)
-        .shadow({ radius: active ? 8 : 0, color: active ? AppTheme.tint(color, '40') : '#00000000', offsetY: 0 })
-
-      // 累计总量 + 限速说明
-      Row({ space: 4 }) {
-        Text(`累计 ${total}`)
-          .fontSize(10)
-          .fontColor(AppTheme.currentTextMuted)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1)
-        if (limitEnabled) {
-          Text(`· 限速 ${limitText}`)
-            .fontSize(10)
-            .fontColor(AppTheme.warning)
-            .fontWeight(FontWeight.Medium)
-        } else {
-          Text('· 不限速')
-            .fontSize(10)
-            .fontColor(AppTheme.currentTextMuted)
-        }
-      }
-      .width('100%')
-    }
-    .layoutWeight(1)
-    .padding(10)
-    .borderRadius(10)
-    .backgroundColor(active ? AppTheme.tint(color, '0C') : AppTheme.currentBackground)
-    .border({ width: 1, color: active ? AppTheme.tint(color, '26') : AppTheme.currentBorder })
-  }
-
-  @Builder
-  private metricPill(icon: string, label: string, value: string, color: string) {
-    Row({ space: 4 }) {
-      Text(icon)
-        .fontSize(11)
-      Column({ space: 1 }) {
-        Text(label)
-          .fontSize(8)
-          .fontColor(AppTheme.currentTextMuted)
-        Text(value)
-          .fontSize(11)
-          .fontColor(color)
-          .fontWeight(FontWeight.Bold)
-      }
-      .alignItems(HorizontalAlign.Start)
-    }
-    .padding({ left: 8, right: 10, top: 5, bottom: 5 })
-    .borderRadius(10)
-    .backgroundColor(AppTheme.tint(color, '0D'))
-    .border({ width: 0.5, color: AppTheme.tint(color, '1A') })
-    .layoutWeight(1)
-    .justifyContent(FlexAlign.Center)
+      }.width('100%')
+      Text(formatSpeed(this.rate)).fontSize(16).fontWeight(FontWeight.Bold)
+        .fontColor(this.rate > 0 ? this.tint : AppTheme.currentTextPrimary).maxLines(1)
+      Text('累计 ' + formatSize(this.up ? this.speed.info.uploadedSession : this.speed.info.downloadedSession))
+        .fontSize(11).fontColor(AppTheme.currentTextMuted).maxLines(1)
+      Text(this.limit > 0 ? '限速 ' + formatSpeed(this.limit) : '不限速').fontSize(11)
+        .fontColor(this.limit > 0 ? AppTheme.warning : AppTheme.currentTextMuted).maxLines(1)
+    }.width('100%').padding(10).borderRadius(AppTheme.radiusCard)
+    .backgroundColor(this.rate > 0 ? AppTheme.tint(this.tint, '0C') : AppTheme.currentBackground)
+    .border({ width: 1, color: this.rate > 0 ? AppTheme.tint(this.tint, '26') : AppTheme.currentBorder })
   }
 }
 
-/**
- * 下载页：下载器列表 + WebSocket 实时速度。
- * 对应 modules/download/download_page.dart 与 downloader_card.dart。
- * 卡片抽成独立 @ComponentV2，@param 传入速度数据驱动刷新。
- */
+@ComponentV2
+struct DownloaderMetric {
+  @Require @Param icon: string;
+  @Require @Param label: string;
+  @Require @Param value: string;
+  @Require @Param color: string;
+
+  build() {
+    Row({ space: 4 }) {
+      Text(this.icon).fontSize(11)
+      Column({ space: 1 }) {
+        Text(this.label).fontSize(10).fontColor(AppTheme.currentTextMuted)
+        Text(this.value).fontSize(11).maxLines(1).minFontSize(9).maxFontSize(11)
+          .fontColor(this.color).fontWeight(FontWeight.Bold)
+      }.alignItems(HorizontalAlign.Start)
+    }.width('100%').padding({ left: 3, right: 3, top: 5, bottom: 5 })
+    .borderRadius(AppTheme.radiusCard).backgroundColor(AppTheme.tint(this.color, '0D'))
+    .border({ width: 0.5, color: AppTheme.tint(this.color, '1A') }).justifyContent(FlexAlign.Center)
+  }
+}
+
 @ComponentV2
 export struct DownloadsPage {
   @Param refreshRevision: number = 0;
+  @Param active: boolean = true;
+  @Param privacy: boolean = false;
+  @Param capturing: boolean = false;
 
   @Monitor('refreshRevision')
   autoRefresh(): void {
-    if (!this.loading && !this.pushVisible) this.load(true);
+    if (this.active && !this.loading && !this.pushVisible && !this.busy) this.load(true);
   }
 
   @Local downloaders: Downloader[] = [];
@@ -477,27 +421,41 @@ export struct DownloadsPage {
   @Local loading: boolean = true;
   @Local error: string = '';
   @Local wsConnected: boolean = false;
-  // 速度数据 Map：每帧新引用触发父组件刷新，ForEach 重建卡片
+  @Local realtimePaused: boolean = false;
   @Local speedMap: Map<string, DownloaderSpeedData> = new Map();
+  @Local busy: boolean = false;
+  private alive: boolean = false;
+  private status: DownloaderStatus = new DownloaderStatus();
   private wsClient: WsClient | null = null;
-  private wsPollTimer: number = -1;
+  private expiryTimer: number = -1;
+  private lastFrame: number = 0;
+  private scroller: ListScroller = new ListScroller();
+  private screenshotTarget: ScreenshotTarget = new ScreenshotTarget('harvest-downloaders', this.scroller);
 
   aboutToAppear(): void {
-    // 优先读启动预加载缓存，实现秒开（无 Loading 闪烁）
-    const cached = PreloadService.getDownloaders();
-    if (cached.length > 0) {
-      this.downloaders = cached;
-      this.loading = false;
-      this.speedMap = PreloadService.getSpeeds();
-    }
-    // 无论是否有缓存，都后台刷新一次保证数据最新
-    this.load(cached.length > 0);
-    this.connectWs();
+    this.alive = true;
+    ScreenshotService.register(3, this.screenshotTarget);
+    this.downloaders = PreloadService.getDownloaders();
+    this.loading = !PreloadService.ready;
+    this.visibilityChanged();
   }
 
   aboutToDisappear(): void {
+    this.alive = false;
+    ScreenshotService.unregister(3, this.screenshotTarget);
     this.serial++;
     this.disconnectWs();
+  }
+
+  @Monitor('active')
+  visibilityChanged(): void {
+    if (!this.alive) return;
+    if (!this.active) {
+      this.disconnectWs();
+      return;
+    }
+    if (!this.pushVisible && !this.busy) this.load(!this.loading);
+    this.connectWs();
   }
 
   private async load(silent: boolean = false): Promise<void> {
@@ -509,14 +467,13 @@ export struct DownloadsPage {
     try {
       const raw = await Http.get<Object>(API.DOWNLOADER_LIST);
       if (request !== this.serial) return;
-      if (Array.isArray(raw)) {
-        const list = (raw as Array<Record<string, Object>>).map(Downloader.fromJson);
-        this.downloaders = list;
-        this.listVersion++;
-        this.error = '';
-        // 同步刷新预加载缓存
-        PreloadService.updateDownloaders(list);
-      }
+      if (!Array.isArray(raw)) throw new Error('下载器列表格式异常');
+      const list = (raw as JsonMap[]).map(Downloader.fromJson);
+      this.downloaders = list;
+      this.listVersion++;
+      this.speedMap = this.status.snapshot(list, Date.now());
+      this.error = '';
+      PreloadService.updateDownloaders(list);
     } catch (e) {
       if (request !== this.serial) return;
       if (silent) promptAction.showToast({ message: '下载器列表刷新失败' });
@@ -531,48 +488,120 @@ export struct DownloadsPage {
   }
 
   private connectWs(): void {
+    if (!this.active || this.wsClient || this.realtimePaused) return;
+    this.lastFrame = Date.now();
     this.wsClient = new WsClient();
-    this.wsClient.connect(API.DOWNLOADER_STATUS_WS, (data: Record<string, Object>) => {
-      this.handleWsFrame(data);
-    }, 1);
-    this.wsPollTimer = setInterval(() => {
-      if (this.wsClient !== null) {
-        this.wsConnected = this.wsClient.isConnected;
+    this.wsClient.connect(API.DOWNLOADER_STATUS_WS, (data: JsonMap) => {
+      this.lastFrame = Date.now();
+      this.status.update(this.downloaders, data, this.lastFrame);
+      this.speedMap = this.status.snapshot(this.downloaders, Date.now());
+    }, 2, 0, connected => {
+      this.wsConnected = connected;
+      if (!connected) this.clearSpeeds();
+    });
+    this.expiryTimer = setInterval(() => {
+      const now = Date.now();
+      if (this.downloaders.some(item => item.isActive) && this.wsClient?.reconnectIfSilent(18000)) {
+        this.disconnectWs();
+        this.connectWs();
+        return;
       }
-    }, 2000) as number;
+      const current = this.status.snapshot(this.downloaders, now);
+      if (current.size !== this.speedMap.size) this.speedMap = current;
+    }, 2000);
   }
 
-  private disconnectWs(): void {
-    if (this.wsPollTimer >= 0) {
-      clearInterval(this.wsPollTimer);
-      this.wsPollTimer = -1;
-    }
-    if (this.wsClient !== null) {
-      this.wsClient.disconnect();
-      this.wsClient = null;
-    }
+  private toggleRealtime(): void {
+    if (this.realtimePaused) this.resumeRealtime();
+    else this.pauseRealtime();
   }
 
-  private handleWsFrame(data: Record<string, Object>): void {
-    // 更新速度数据，新 Map 引用触发父组件刷新
-    const keys = Object.keys(data);
-    let changed = false;
-    for (const key of keys) {
-      const raw = data[key];
-      if (raw !== null && raw !== undefined && typeof raw === 'object') {
-        const downloader = this.downloaders.find(d => d.matchesWsKey(key));
-        if (downloader !== undefined) {
-          const parsed = DownloaderSpeedData.fromJson(downloader.id, raw as Record<string, Object>);
-          this.speedMap.set(downloader.id, parsed);
-          // 同步更新预加载缓存，保证下次进入页面速度数据最新
-          PreloadService.updateSpeed(downloader.id, parsed);
-          changed = true;
+  @Builder
+  private downloaderSwipeStart(item: Downloader) {
+    ListSwipeAction('编辑', false, this.busy, () => performSwipeAction(this.scroller, () => this.operate(DownloadPanel.Edit, item)))
+  }
+
+  @Builder
+  private downloaderSwipeEnd(item: Downloader) {
+    ListSwipeAction(this.realtimePaused ? '继续实时' : '暂停实时', false, this.busy,
+      () => performSwipeAction(this.scroller, () => this.toggleRealtime()))
+  }
+
+  private totalSpeed(): DownloaderTotalSpeed {
+    return downloaderTotalSpeed(this.downloaders, this.speedMap);
+  }
+
+  private clearSpeeds(): void {
+    this.status.clear();
+    this.speedMap = new Map();
+  }
+
+  private pauseRealtime(): void {
+    this.realtimePaused = true;
+    this.disconnectWs(true);
+  }
+
+  private resumeRealtime(): void {
+    this.realtimePaused = false;
+    this.connectWs();
+    this.load(true);
+  }
+
+  private disconnectWs(preserve: boolean = false): void {
+    clearInterval(this.expiryTimer);
+    this.expiryTimer = -1;
+    this.wsClient?.disconnect();
+    this.wsClient = null;
+    this.wsConnected = false;
+    if (!preserve) this.clearSpeeds();
+  }
+
+  private async operate(panel: DownloadPanel, item: Downloader): Promise<void> {
+    if (this.busy || this.pushVisible || !this.active) return;
+    if ([DownloadPanel.Push, DownloadPanel.Edit, DownloadPanel.Categories, DownloadPanel.Preferences,
+      DownloadPanel.Domains].includes(panel)) {
+      this.panel = panel;
+      this.pushTarget = item;
+      this.pushVisible = true;
+      return;
+    }
+    this.busy = true;
+    const path = API.DOWNLOADER_LIST + '/' + item.id;
+    const prompt = this.getUIContext().getPromptAction();
+    try {
+      if (panel === DownloadPanel.Limit) {
+        const current = this.speedMap.get(item.id);
+        if (!current?.available || !current.info.alternativeSpeedKnown) throw new Error('未获取限速模式');
+        const enabled = !current.info.alternativeSpeedEnabled;
+        const result = await Http.get<JsonMap>(API.DOWNLOADER_TOGGLE_LIMIT + item.id, { 'state': String(enabled) });
+        if (result?.['enabled'] !== enabled) throw new Error('未确认开启状态');
+        if (!this.alive) return;
+        this.clearSpeeds();
+        prompt.showToast({ message: enabled ? '已开启备用限速' : '已关闭备用限速' });
+        return;
+      }
+      if (panel === DownloadPanel.Remove) {
+        if (!await confirmAction(this.getUIContext(), '删除下载器',
+          '确定删除「' + item.name + '」的连接配置？关联方案需重新选择下载器，不删除下载文件。', true)) return;
+        if (!this.alive || !this.active) return;
+        const affected = await Http.delete<number>(path);
+        if (!affected) throw new Error('未删除');
+      } else {
+        const active = panel === DownloadPanel.Active;
+        const result = await Http.put<JsonMap>(path, downloaderFlag(item, active));
+        const updated = Downloader.fromJson(result);
+        if (updated.id !== item.id || (active ? updated.isActive === item.isActive : updated.brush === item.brush)) {
+          throw new Error('变更未生效');
         }
       }
-    }
-    if (changed) {
-      // 新 Map 引用触发 @Local 变化，父组件刷新
-      this.speedMap = new Map(this.speedMap);
+      if (!this.alive) return;
+      PreloadService.clear();
+      await this.load(true);
+      if (this.alive) prompt.showToast({ message: panel === DownloadPanel.Remove ? '已删除下载器' : '已更新下载器' });
+    } catch {
+      if (this.alive) prompt.showToast({ message: '操作未确认，请刷新后核对下载器状态' });
+    } finally {
+      this.busy = false;
     }
   }
 
@@ -582,9 +611,18 @@ export struct DownloadsPage {
       DownloaderEditor({ initial: this.pushTarget, close: () => this.pushVisible = false, saved: () => {
         this.pushVisible = false;
         PreloadService.clear();
-        this.speedMap = new Map();
+        this.clearSpeeds();
         this.load();
       } })
+    } else if (this.panel === DownloadPanel.Domains) {
+      TrackerDomainSheet({ initialId: this.pushTarget?.id ?? '', downloaders: this.downloaders,
+        close: () => this.pushVisible = false })
+    } else if (this.panel === DownloadPanel.Preferences) {
+      DownloaderPreferencesSheet({ downloaderId: this.pushTarget?.id ?? '', transmission: this.pushTarget?.clientType === 'transmission',
+        close: () => this.pushVisible = false, saved: () => {
+          this.pushVisible = false;
+          this.clearSpeeds();
+        } })
     } else if (this.panel === DownloadPanel.Categories) {
       CategorySheet({ downloaderId: this.pushTarget?.id ?? '', close: () => this.pushVisible = false })
     } else {
@@ -594,34 +632,40 @@ export struct DownloadsPage {
 
   build() {
     Column({ space: 8 }) {
-      // 顶部状态栏
-      Row({ space: 8 }) {
-        Row({ space: 4 }) {
-          Circle({ width: 8, height: 8 })
-            .fill(this.wsConnected ? AppTheme.success : AppTheme.textDisabled)
-          Text(this.wsConnected ? '实时连接' : '离线')
-            .fontSize(12)
-            .fontColor(this.wsConnected ? AppTheme.success : AppTheme.textDisabled)
-        }
-        Blank()
-        Button('刷新')
-          .fontSize(12)
-          .height(28)
-          .fontColor(AppTheme.currentTextMuted)
-          .backgroundColor(AppTheme.currentSurface)
-          .onClick(() => this.load(true))
-          .type(ButtonType.Normal)
-          .borderRadius(AppTheme.radiusButton)
-          Button('添加下载器').height(36).fontSize(13).backgroundColor(AppTheme.currentAccent).onClick(() => {
-          this.pushTarget = null;
-          this.panel = DownloadPanel.Edit;
-          this.pushVisible = true;
-        })
-            .type(ButtonType.Normal)
-            .borderRadius(AppTheme.radiusButton)
+      // 顶部状态栏与实时总速度
+      Column({ space: 6 }) {
+        Row({ space: 8 }) {
+          Row({ space: 4 }) {
+            Circle({ width: 7, height: 7 })
+              .fill(this.realtimePaused ? AppTheme.warning : (this.wsConnected ? AppTheme.success : AppTheme.textDisabled))
+            Text(this.realtimePaused ? '已暂停' : (this.wsConnected ? '实时连接' : '离线'))
+              .fontSize(11)
+              .fontColor(this.realtimePaused ? AppTheme.warning : (this.wsConnected ? AppTheme.success : AppTheme.textDisabled))
+          }
+          Blank()
+          Text('总速度 ↓ ' + formatSpeed(this.totalSpeed().download) + ' ↑ ' + formatSpeed(this.totalSpeed().upload))
+            .fontSize(12).fontColor(AppTheme.currentTextPrimary).fontWeight(FontWeight.Medium)
+            .maxFontSize(12).minFontSize(9).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+          ActionLink({ label: this.realtimePaused ? '继续实时' : '暂停实时', inline: true, compact: true,
+            selected: !this.realtimePaused, action: () => this.realtimePaused ? this.resumeRealtime() : this.pauseRealtime() })
+        }.width('100%')
+        Row({ space: 6 }) {
+          Text(downloaderSummary(this.downloaders)).fontSize(11).fontColor(AppTheme.currentTextSecondary)
+            .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.busy) {
+            LoadingProgress().width(18).height(18).color(AppTheme.currentAccent)
+          }
+          ActionLink({ label: '刷新', inline: true, compact: true, disabled: this.loading || this.busy,
+            action: () => this.load(true) })
+          ActionLink({ label: '添加', inline: true, compact: true, selected: true, action: () => {
+            this.pushTarget = null;
+            this.panel = DownloadPanel.Edit;
+            this.pushVisible = true;
+          } })
+        }.width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 8 })
+      .padding({ left: 12, right: 12, top: 6, bottom: 4 }).enabled(!this.busy)
 
       if (this.loading) {
         LoadingView()
@@ -634,34 +678,36 @@ export struct DownloadsPage {
             .borderRadius(AppTheme.radiusButton)
         }
       } else if (this.downloaders.length === 0) {
-        EmptyView('暂无下载器，可添加 qBittorrent 或 Transmission')
+        ListRefresh({ refresh: () => this.load(true) }) {
+          EmptyView('暂无下载器，可添加 qBittorrent 或 Transmission')
+        }
       } else {
-        List({ space: 10 }) {
+        ListRefresh({ refresh: () => this.load(true) }) {
+          List({ space: 10, scroller: this.scroller }) {
           ForEach(this.downloaders, (d: Downloader) => {
             ListItem() {
               DownloaderCardItem({
                 downloader: d,
                 speed: this.speedMap.get(d.id),
-                onPanel: (panel: DownloadPanel, downloader: Downloader) => {
-                  this.panel = panel;
-                  this.pushTarget = downloader;
-                  this.pushVisible = true;
-                }
+                privacy: this.privacy, capturing: this.capturing,
+                onPanel: (panel: DownloadPanel, downloader: Downloader) => this.operate(panel, downloader)
               })
-            }
+            }.swipeAction({ start: this.downloaderSwipeStart(d), end: this.downloaderSwipeEnd(d), edgeEffect: SwipeEdgeEffect.Spring })
           }, (d: Downloader) => `${d.id}-${this.listVersion}`)
         }
+        .id(this.screenshotTarget.id).enabled(!this.busy)
         .listDirection(Axis.Vertical)
         .scrollBar(BarState.Auto)
         .padding({ left: 12, right: 12, bottom: 80 })
-        .width('100%')
-        .layoutWeight(1)
+          .width('100%')
+          .height('100%')
+        }
       }
     }
     .width('100%')
     .height('100%')
     .bindSheet(this.pushVisible, this.pushSheet(), { radius: AppTheme.sheetRadius,
-      height: SheetSize.LARGE,
+      height: SheetSize.FIT_CONTENT, showClose: false,
       onDisappear: () => this.pushVisible = false
     })
   }

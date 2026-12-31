@@ -1,16 +1,29 @@
-import { router, promptAction } from '@kit.ArkUI';
+import { router } from '@kit.ArkUI';
 import { Http } from '../common/Http';
 import { API } from '../common/Api';
 import { WsClient } from '../common/WsClient';
 import { Torrent } from '../model/Models';
 import { AppTheme } from '../common/AppTheme';
-import { EmptyView, ErrorView, LoadingView, formatSize, formatSpeed, formatRatio } from '../components/Widgets';
+import { EmptyView, LoadingView, formatSize, formatSpeed, formatRatio } from '../components/Widgets';
 import { SafeArea } from '../common/SafeArea';
 
-/** 操作菜单结果（showActionMenu 回调） */
-interface ActionMenuResult {
-  index: number;
-}
+import { Downloader } from '../model/Models';
+import { PreloadService } from '../common/PreloadService';
+import { TorrentFeed } from '../model/TorrentSnapshot';
+import { TorrentChoices, TorrentFilter, TORRENT_STATES, TorrentStats, speedCurve } from '../model/TorrentFilter';
+import { TorrentFilterSheet } from '../components/TorrentFilterSheet';
+import { ActionLink } from '../components/PageControls';
+
+import { TorrentInspector } from '../components/TorrentInspector';
+import { TorrentActions } from '../components/TorrentActions';
+import { selectedRows } from '../model/TorrentControl';
+import { FormHeader, FormSwitch } from '../components/FormControls';
+import { Prefs } from '../common/Prefs';
+import { Logger } from '../common/Logger';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
+
+const TABLE_COLUMNS: string[] = ['状态', '进度', '大小', '下载速度', '上传速度', '分享率', '分类', '标签', 'Tracker'];
+type JsonMap = Record<string, Object>;
 
 /** 状态颜色，对应 torrent_list_status.dart */
 class StatusColor {
@@ -19,11 +32,6 @@ class StatusColor {
   static readonly waiting = '#FBBF24';
   static readonly stopped = '#9CA3AF';
   static readonly error = '#EF4444';
-}
-
-/** 状态筛选，对应 TorrentFilter 枚举 */
-enum TorrentFilter {
-  All = 0, Downloading = 1, Seeding = 2, Waiting = 3, Stopped = 4, ErrorFilter = 5
 }
 
 /** 状态 → 颜色/标签（对应 statusColor） */
@@ -47,6 +55,7 @@ function statusColor(t: Torrent): string {
 }
 
 function statusLabel(t: Torrent): string {
+  if (t.error) return '错误';
   switch (t.status) {
     case 0: return '已停止';
     case 1: return '等待校验';
@@ -181,317 +190,595 @@ struct TorrentTile {
     }
     .alignItems(HorizontalAlign.Start)
     .padding(14)
-    .borderRadius(12)
+    .borderRadius(AppTheme.radiusCard)
     .backgroundColor(AppTheme.currentCardBackground)
     .border({ width: 0.5, color: AppTheme.currentBorder })
     .width('100%')
   }
 }
 
-/**
- * 种子管理页（1:1 对应 torrents/torrent_list_page.dart 移动端）：
- * 从下载器卡片进入，HTTP 全量 + WS 实时刷新，支持状态筛选。
- */
+enum TorrentPanel { Filters, Devices, Actions, Inspector, Columns }
+
+@ComponentV2
+struct TorrentCell {
+  @Require @Param row: Torrent;
+  @Require @Param field: string;
+  private value(): string {
+    switch (this.field) {
+      case '状态': return statusLabel(this.row);
+      case '进度': return (100 * this.row.percentDone).toFixed(1) + '%';
+      case '大小': return formatSize(this.row.sizeWhenDone);
+      case '下载速度': return formatSpeed(this.row.rateDownload);
+      case '上传速度': return formatSpeed(this.row.rateUpload);
+      case '分享率': return formatRatio(this.row.uploadRatio);
+      case '分类': return this.row.category;
+      case '标签': return this.row.labels.join('、');
+      default: return this.row.trackerHost;
+    }
+  }
+  build() {
+    Text(this.value() || '—').fontSize(12).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      .fontColor(this.field === '状态' ? statusColor(this.row) : AppTheme.currentTextSecondary)
+      .textAlign(TextAlign.End).width('100%')
+  }
+}
+
+@Component
+struct ForegroundWatch {
+  @StorageLink('appForeground') @Watch('changed') foreground: boolean = true;
+  change: (foreground: boolean) => void = () => {};
+
+  aboutToAppear(): void { this.change(this.foreground); }
+  private changed(): void { this.change(this.foreground); }
+
+  build() {
+    Column().width(0).height(0).hitTestBehavior(HitTestMode.None)
+  }
+}
+
 @Entry
 @ComponentV2
 struct TorrentsPage {
-  @Local torrents: Torrent[] = [];
+  @Local rows: Torrent[] = [];
+  @Local total: number = 0;
   @Local loading: boolean = true;
   @Local error: string = '';
-  @Local filter: TorrentFilter = TorrentFilter.All;
-  @Local searchText: string = '';
-  @Local wsConnected: boolean = false;
-  // 种子操作底部菜单
-  @Local menuVisible: boolean = false;
-  @Local menuTorrent: Torrent | null = null;
-  downloaderId: number = -1;
-  downloaderName: string = '种子管理';
-  private wsClient: WsClient | null = null;
-  private refreshTimer: number = -1;
+  private appForeground: boolean = true;
+  private pageVisible: boolean = true;
+  @Local filter: TorrentFilter = new TorrentFilter();
+  @Local name: string = '';
+  @Local downloaderId: number = 0;
+  @Local transmission: boolean = false;
+  @Local stats: TorrentStats = new TorrentStats([]);
+  @Local samples: TorrentStats[] = [];
+  @Local connection: string = '连接中';
+  @Local livePaused: boolean = false;
+  @Local visible: boolean = false;
+  @Local panel: TorrentPanel = TorrentPanel.Filters;
+  @Local current: Torrent | null = null;
+  @Local wide: boolean = false;
+  @Local columns: string[] = TABLE_COLUMNS.slice(0, 4);
+  @Local selecting: boolean = false;
+  @Local selection: Set<string> = new Set();
+  private targets: Torrent[] = [];
+  private targetDevice: number = 0;
+  private choices: TorrentChoices = new TorrentChoices([]);
+  private devices: Downloader[] = [];
+  private feed: TorrentFeed = new TorrentFeed();
+  private ws: WsClient = new WsClient();
+  private active: boolean = false;
+  private timer: number = -1;
+  private started: number = 0;
+  private pending: number = 0;
+  private scroller: ListScroller = new ListScroller();
+  private sessionEnd: () => void = () => {
+    this.stop();
+    this.visible = false;
+    this.rows = [];
+    this.total = 0;
+    this.current = null;
+    this.endSelection();
+    this.targets = [];
+    this.downloaderId = 0;
+    this.devices = [];
+    this.error = '账号已切换，请返回下载器列表';
+    this.loading = false;
+  };
 
   aboutToAppear(): void {
-    const params = router.getParams() as Record<string, Object> | undefined;
-    if (params !== undefined && params !== null) {
-      this.downloaderId = Number(params['id'] ?? -1);
-      this.downloaderName = String(params['name'] ?? '种子管理');
-    }
-    this.load();
-    this.connectWs();
+    const params = router.getParams() as JsonMap;
+    this.downloaderId = Number(params?.['id']);
+    this.name = String(params?.['name'] ?? '种子管理');
+    this.transmission = params?.['clientType'] === 'transmission';
+    this.devices = PreloadService.getDownloaders();
+    Http.addSessionCleanup(this.sessionEnd);
+    Prefs.getJson<string[]>('torrent_columns').then(cols => {
+      if (Array.isArray(cols) && this.downloaderId) this.columns = TABLE_COLUMNS.filter(c => cols.includes(c));
+    }).catch(() => {});
+    this.appForeground = AppStorage.get<boolean>('appForeground') !== false;
+    if (this.appForeground) this.start();
   }
 
+  onPageShow(): void {
+    this.pageVisible = true;
+    this.appForeground = AppStorage.get<boolean>('appForeground') !== false;
+    if (AppStorage.get<boolean>('appForeground') !== false) this.start();
+  }
+
+  onPageHide(): void {
+    this.pageVisible = false;
+    this.stop();
+  }
+
+  private foregroundChanged(foreground: boolean): void {
+    this.appForeground = foreground;
+    if (!foreground) this.stop();
+    else if (this.pageVisible && this.downloaderId > 0) this.start();
+  }
   aboutToDisappear(): void {
-    if (this.wsClient !== null) {
-      this.wsClient.disconnect();
-      this.wsClient = null;
-    }
-    if (this.refreshTimer >= 0) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = -1;
-    }
+    this.pageVisible = false;
+    Http.removeSessionCleanup(this.sessionEnd);
+    this.stop();
   }
 
-  /** 全量拉取：GET /api/option/downloaders/main/{id} */
-  private async load(): Promise<void> {
-    try {
-      const raw = await Http.get<Object>(`${API.DOWNLOADER_MAIN}${this.downloaderId}`);
-      if (raw !== null && typeof raw === 'object') {
-        const data = raw as Record<string, Object>;
-        const rawTorrents = data['torrents'];
-        if (Array.isArray(rawTorrents)) {
-          this.torrents = (rawTorrents as Array<Record<string, Object>>).map(Torrent.fromJson);
-          this.error = '';
-        }
-      }
-    } catch (e) {
-      this.error = '连接失败';
-    } finally {
+  private stop(): void {
+    Logger.info('[Torrent] stop · ' + this.connection);
+    this.active = false;
+    clearInterval(this.timer);
+    this.timer = -1;
+    this.ws.disconnect();
+    this.feed.reset();
+    this.pending = 0;
+    this.connection = '已暂停';
+    this.samples = [];
+    this.stats = new TorrentStats([]);
+  }
+
+  private start(): void {
+    if (this.active || this.livePaused) return;
+    if (!Number.isSafeInteger(this.downloaderId) || this.downloaderId <= 0) {
       this.loading = false;
-    }
-  }
-
-  private connectWs(): void {
-    this.wsClient = new WsClient();
-    this.wsClient.connect(API.DOWNLOADER_TORRENTS_WS, (data: Record<string, Object>) => {
-      this.handleWsFrame(data);
-    }, 1);
-    // WS 间隙轮询兜底，保证列表持续最新
-    this.refreshTimer = setInterval(() => {
-      this.load();
-    }, 10000) as number;
-  }
-
-  /** WS 帧：data 内含 torrents 全量快照 */
-  private handleWsFrame(data: Record<string, Object>): void {
-    if (data === null || typeof data !== 'object') {
+      this.error = '下载器编号无效，请返回重新选择';
       return;
     }
-    const rawTorrents = data['torrents'];
-    if (Array.isArray(rawTorrents)) {
-      this.torrents = (rawTorrents as Array<Record<string, Object>>).map(Torrent.fromJson);
-    }
+    this.active = true;
+    Logger.info('[Torrent] start · ' + this.downloaderId);
+    this.error = '';
+    this.openStream();
   }
 
-  /** 执行种子控制命令（对应 executeTorrentAction：POST control/{id}） */
-  private async runAction(command: string, hash: string, extra: Record<string, Object> = {}): Promise<void> {
-    try {
-      const body: Record<string, Object> = {
-        'command': command,
-        'torrent_hashes': [hash]
-      } as Record<string, Object>;
-      for (const k of Object.keys(extra)) {
-        body[k] = extra[k];
+  private openStream(): void {
+    this.started = Date.now();
+    this.connection = '连接中';
+    this.loading = !this.rows.length;
+    this.ws.connect(API.DOWNLOADER_TORRENTS_WS, (data: JsonMap) => {
+      if (!this.active || this.livePaused || (data['downloader_id'] && Number(data['downloader_id']) !== this.downloaderId)) return;
+      try {
+        if (this.feed.accept(data, Date.now())) {
+          this.connection = '实时';
+          this.updated();
+        } else if (!this.feed.ready && !this.pending) this.load();
+      } catch {
+        this.connection = '数据异常';
       }
-      await Http.post<Object>(`${API.DOWNLOADER_CONTROL}${this.downloaderId}`, body);
-      promptAction.showToast({ message: '操作成功' });
-      this.load();
-    } catch (e) {
-      promptAction.showToast({ message: '操作失败' });
+    }, this.transmission ? 8 : 4, this.downloaderId, connected => {
+      if (!this.active || this.livePaused) return;
+      this.connection = connected ? (this.feed.live(Date.now()) ? '实时' : '连接中') : '重连中';
+    });
+    // 服务端订阅后立即送首帧。先等待首帧，避免大库首次同时解码两份全量。
+    this.timer = setInterval(() => {
+      const now = Date.now();
+      this.ws.reconnectIfSilent(18000);
+      if (!this.feed.live(now) && this.connection === '实时') this.connection = '等待刷新';
+      if (!this.pending && now - this.started >= 3000 && this.feed.polling(now)) this.load();
+    }, 1000);
+  }
+
+  private pauseLive(): void {
+    if (this.livePaused) return;
+    this.livePaused = true;
+    clearInterval(this.timer);
+    this.timer = -1;
+    this.ws.disconnect();
+    this.pending = 0;
+    this.loading = false;
+    this.connection = '已暂停';
+  }
+
+  private resumeLive(): void {
+    this.livePaused = false;
+    this.error = '';
+    if (!this.active) this.start();
+    else this.openStream();
+  }
+
+  private async load(): Promise<void> {
+    if (this.pending || !this.active) return;
+    const serial = this.feed.begin(Date.now());
+    this.pending = serial;
+    this.loading = true;
+    try {
+      const data = await Http.get<JsonMap>(API.downloaderMain(String(this.downloaderId)));
+      if (this.feed.accept(data, Date.now(), serial)) {
+        this.connection = this.livePaused ? '已暂停' :
+          (this.ws.isConnected && this.feed.live(Date.now()) ? '实时' : '轮询');
+        this.updated();
+      }
+    } catch {
+      if (this.feed.current(serial)) {
+        this.connection = this.livePaused ? '已暂停' : '离线';
+        this.error = this.total ? '刷新失败，保留上次快照' : '种子列表读取失败，请检查下载器连接';
+        this.loading = false;
+      }
+    } finally {
+      if (this.pending === serial) this.pending = 0;
     }
   }
 
-  /** 种子操作菜单：bindSheet 底部菜单（1:1 对应 torrent_context_menu.dart 常用项） */
-  private showActionMenu(t: Torrent): void {
-    this.menuTorrent = t;
-    this.menuVisible = true;
-  }
-
-  /** 通用菜单行 */
-  @Builder
-  private menuRow(label: string, color: string, action: () => void) {
-    Row() {
-      Text(label)
-        .fontSize(14)
-        .fontColor(color)
+  private updated(): void {
+    this.loading = false;
+    this.error = '';
+    this.total = this.feed.rows.length;
+    this.stats = new TorrentStats(this.feed.rows);
+    this.samples = this.samples.slice(-29).concat([this.stats]);
+    this.rows = this.filter.apply(this.feed.rows);
+    if (this.current) {
+      const id = this.current.identity;
+      this.current = this.feed.rows.find(item => item.identity === id) ?? null;
+      if (!this.current && this.panel === TorrentPanel.Inspector) this.visible = false;
     }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .onClick(() => {
-      this.menuVisible = false;
-      action();
-    })
+    this.pruneSelection();
   }
 
-  /** 种子菜单 sheet 内容 */
+  private apply(filter: TorrentFilter): void {
+    this.filter = filter;
+    this.rows = filter.apply(this.feed.rows);
+    this.pruneSelection();
+    if (this.rows.length) this.scroller.scrollToIndex(0);
+  }
+
+  private switchTo(device: Downloader): void {
+    this.visible = false;
+    if (Number(device.id) === this.downloaderId) return;
+    this.stop();
+    this.downloaderId = Number(device.id);
+    this.transmission = device.clientType === 'transmission';
+    this.name = device.name;
+    this.endSelection();
+    this.filter = new TorrentFilter();
+    this.current = null;
+    this.total = 0;
+    this.rows = [];
+    this.start();
+  }
+
+  private open(panel: TorrentPanel): void {
+    if (panel === TorrentPanel.Filters) this.choices = new TorrentChoices(this.feed.rows);
+    this.panel = panel;
+    this.visible = true;
+  }
+
+  private pruneSelection(): void {
+    if (!this.selection.size) return;
+    const kept = selectedRows(this.rows, this.selection);
+    if (kept.length !== this.selection.size) this.selection = new Set(kept.map(row => row.identity));
+  }
+
+  private endSelection(): void {
+    this.selecting = false;
+    this.selection = new Set();
+  }
+
+  private select(item: Torrent): void {
+    if (this.selecting) {
+      const next = new Set<string>(this.selection);
+      if (next.has(item.identity)) next.delete(item.identity);
+      else next.add(item.identity);
+      this.selection = next;
+    } else {
+      this.current = item;
+      if (!this.wide) this.open(TorrentPanel.Inspector);
+    }
+  }
+
   @Builder
-  private torrentMenuSheet() {
-    Column({ space: 2 }) {
-      Text(this.menuTorrent !== null ? this.menuTorrent.name : '')
-        .fontSize(13)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(AppTheme.currentTextMuted)
-        .padding({ left: 16, top: 14, bottom: 6 })
-        .width('100%')
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      this.menuRow(this.menuTorrent !== null && this.menuTorrent.status === 0 ? '开始' : '暂停', AppTheme.currentAccent, () => {
-        const cmd = this.menuTorrent !== null && this.menuTorrent.status === 0 ? 'resume' : 'pause';
-        this.runAction(cmd, this.menuTorrent!.hashString);
-      })
-      this.menuRow('重查', AppTheme.currentTextPrimary, () => this.runAction('recheck', this.menuTorrent!.hashString))
-      this.menuRow('删除', AppTheme.danger, () => {
-        AlertDialog.show({
-          title: '删除种子',
-          message: `确定删除该种子？`,
-          primaryButton: {
-            value: '取消',
-            action: () => {}
-          },
-          secondaryButton: {
-            value: '删除',
-            fontColor: AppTheme.danger,
-            action: () => this.runAction('delete', this.menuTorrent!.hashString, { 'delete_files': false } as Record<string, Object>)
+  private torrentSwipeStart(item: Torrent) {
+    ListSwipeAction('详情', false, this.selecting, () => performSwipeAction(this.scroller, () => this.showTorrentDetail(item)))
+  }
+
+  @Builder
+  private torrentSwipeEnd(item: Torrent) {
+    ListSwipeAction('操作', false, this.selecting, () => performSwipeAction(this.scroller, () => this.showTorrentActions(item)))
+  }
+
+  private showTorrentDetail(item: Torrent): void {
+    this.current = item;
+    if (!this.wide) this.open(TorrentPanel.Inspector);
+  }
+
+  private showTorrentActions(item: Torrent): void {
+    this.current = item;
+    this.endSelection();
+    this.actions();
+  }
+
+  private actions(): void {
+    this.targets = this.selecting ? selectedRows(this.rows, this.selection) : (this.current ? [this.current] : []);
+    if (!this.targets.length) return;
+    this.targetDevice = this.downloaderId;
+    this.open(TorrentPanel.Actions);
+  }
+
+  private valid(): boolean {
+    if (!this.active || this.downloaderId !== this.targetDevice || !this.feed.ready || this.error ||
+      !this.targets.length || !['实时', '轮询'].includes(this.connection)) return false;
+    const existing = new Set(this.feed.rows.map(row => row.identity));
+    return this.targets.every(row => existing.has(row.identity));
+  }
+
+  private changeColumn(label: string, show: boolean): void {
+    this.columns = TABLE_COLUMNS.filter(col => label === col ? show : this.columns.includes(col));
+    Prefs.setJson('torrent_columns', this.columns).catch(() =>
+      this.getUIContext().getPromptAction().showToast({ message: '列设置仅本次有效' }));
+  }
+
+  onBackPress(): boolean {
+    if (this.visible) {
+      this.visible = false;
+      return true;
+    }
+    if (this.selecting) {
+      this.endSelection();
+      return true;
+    }
+    return false;
+  }
+
+  @Builder
+  private sheet() {
+    if (this.panel === TorrentPanel.Filters) {
+      TorrentFilterSheet({ draft: this.filter.copy(), choices: this.choices, close: () => this.visible = false,
+        apply: filter => {
+          this.visible = false;
+          this.apply(filter);
+        } })
+    } else if (this.panel === TorrentPanel.Devices) {
+      Column({ space: 12 }) {
+        Row() {
+          Text('切换下载器').fontSize(18).fontWeight(FontWeight.Bold).fontColor(AppTheme.currentTextPrimary)
+          Blank()
+          ActionLink({ label: '取消', inline: true, action: () => this.visible = false })
+        }.width('100%')
+        List({ space: 10 }) {
+          ForEach(this.devices, (item: Downloader) => {
+            ListItem() {
+              ActionLink({ label: (item.clientType === 'transmission' ? 'Tr · ' : 'Qb · ') + item.name,
+                selected: Number(item.id) === this.downloaderId, action: () => this.switchTo(item) })
+            }
+          }, (item: Downloader) => item.id)
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(103) })
+      }.constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding(16)
+    } else if (this.panel === TorrentPanel.Columns) {
+      Column({ space: 10 }) {
+        FormHeader({ title: '表格列', actionLabel: '完成', close: () => this.visible = false })
+        Scroll() {
+          Column({ space: 10 }) {
+            ForEach(TABLE_COLUMNS, (label: string) => {
+              FormSwitch({ label: label, checked: this.columns.includes(label),
+                change: v => this.changeColumn(label, v) })
+            }, (label: string) => label)
           }
-        });
-      })
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(105) })
+      }.width('100%').padding(16)
+    } else if (this.panel === TorrentPanel.Actions) {
+      TorrentActions({ targets: this.targets, tr: this.transmission, deviceId: this.downloaderId, deviceName: this.name,
+        close: () => this.visible = false, valid: () => this.valid(), saved: message => {
+          this.visible = false;
+          this.endSelection();
+          this.getUIContext().getPromptAction().showToast({ message: message });
+          this.load();
+        } })
+    } else if (this.current) {
+      TorrentInspector({ item: this.current, deviceId: this.downloaderId, close: () => this.visible = false,
+        operate: () => this.actions() })
     }
-    .width('100%')
-    .padding({ bottom: SafeArea.bottomPadding })
-  }
-
-  /** 状态筛选 + 名称搜索（对应 filteredTorrentsProvider） */
-  private filtered(): Torrent[] {
-    const query = this.searchText.trim().toLowerCase();
-    let list: Torrent[] = this.torrents;
-    if (query.length > 0) {
-      list = list.filter(t => t.name.toLowerCase().includes(query));
-    }
-    switch (this.filter) {
-      case TorrentFilter.Downloading:
-        list = list.filter(t => t.status === 4 && t.error === 0);
-        break;
-      case TorrentFilter.Seeding:
-        list = list.filter(t => t.status === 6 && t.error === 0);
-        break;
-      case TorrentFilter.Waiting:
-        list = list.filter(t => (t.status === 1 || t.status === 2 || t.status === 3 || t.status === 5) && t.error === 0);
-        break;
-      case TorrentFilter.Stopped:
-        list = list.filter(t => t.status === 0 && t.error === 0);
-        break;
-      case TorrentFilter.ErrorFilter:
-        list = list.filter(t => t.error !== 0);
-        break;
-      default:
-        break;
-    }
-    return list;
   }
 
   @Builder
-  private filterChip(label: string, target: TorrentFilter) {
-    Text(label)
-      .fontSize(12)
-      .fontWeight(this.filter === target ? FontWeight.Bold : FontWeight.Normal)
-      .fontColor(this.filter === target ? '#FFFFFF' : AppTheme.currentTextSecondary)
-      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .borderRadius(AppTheme.radiusButton)
-      .backgroundColor(this.filter === target ? AppTheme.currentAccent : AppTheme.currentSurface)
-      .onClick(() => {
-        this.filter = target;
-      })
+  private rate(up: boolean) {
+    Row({ space: 4 }) {
+      Text(up ? '↑' : '↓').fontSize(16).fontWeight(FontWeight.Bold)
+        .fontColor(up ? AppTheme.success : AppTheme.currentAccent)
+      Text(this.connection === '实时' || this.connection === '轮询' || this.livePaused ?
+        formatSpeed(up ? this.stats.upload : this.stats.download) : '—')
+        .fontColor(AppTheme.currentTextPrimary).fontWeight(FontWeight.Medium)
+        .maxFontSize(13).minFontSize(10).maxLines(1).layoutWeight(1)
+      if (this.samples.length > 1 && (this.connection === '实时' || this.connection === '轮询')) {
+        Polyline().width(52).height(20).points(speedCurve(this.samples.map(s => up ? s.upload : s.download)))
+          .stroke(up ? AppTheme.success : AppTheme.currentAccent).strokeWidth(1.5).fill(Color.Transparent)
+      }
+    }.layoutWeight(1)
+  }
+
+  @Builder
+  private statusBar() {
+    Column({ space: 5 }) {
+      Row({ space: 12 }) {
+        this.rate(false)
+        Divider().vertical(true).height(16).color(AppTheme.currentBorder)
+        this.rate(true)
+        ActionLink({ label: this.livePaused ? '继续实时' : '暂停实时', inline: true, compact: true,
+          selected: !this.livePaused, disabled: !this.downloaderId,
+          action: () => this.livePaused ? this.resumeLive() : this.pauseLive() })
+      }.width('100%')
+      Row({ space: 8 }) {
+        Circle({ width: 7, height: 7 }).fill(this.connection === '实时' ? AppTheme.success : AppTheme.warning)
+        Text(this.connection).fontSize(11).fontColor(AppTheme.currentTextSecondary)
+        Blank()
+        Text('下载 ' + this.stats.downloading).fontSize(11).fontColor(AppTheme.currentTextSecondary)
+        Text('做种 ' + this.stats.seeding).fontSize(11).fontColor(AppTheme.currentTextSecondary)
+        Text('停止 ' + this.stats.stopped).fontSize(11).fontColor(AppTheme.currentTextSecondary)
+        Text(this.rows.length + ' / ' + this.total).fontSize(11).fontWeight(FontWeight.Bold)
+          .fontColor(AppTheme.currentTextPrimary)
+      }.width('100%')
+    }.width('100%').padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .borderRadius(AppTheme.radiusCard).backgroundColor(AppTheme.currentCardBackground)
+    .border({ width: 0.5, color: AppTheme.currentBorder })
+  }
+
+  @Builder
+  private torrentToolbar() {
+    Row({ space: 6 }) {
+      Button('‹').type(ButtonType.Circle).width(40).height(40).fontSize(28)
+        .backgroundColor(Color.Transparent).fontColor(AppTheme.currentTextPrimary)
+        .accessibilityText('返回').onClick(() => router.back())
+      Text(this.name + (this.devices.length > 1 ? ' ▾' : '')).fontWeight(FontWeight.Bold).fontSize(17)
+        .fontColor(AppTheme.currentTextPrimary).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .onClick(() => { if (this.devices.length > 1) this.open(TorrentPanel.Devices); })
+      if (this.wide) {
+        ActionLink({ label: '表格列', inline: true, action: () => this.open(TorrentPanel.Columns) })
+      }
+      ActionLink({ label: this.selecting ? '完成' : '多选', inline: true, action: () => {
+        if (this.selecting) this.endSelection();
+        else this.selecting = true;
+      } })
+      ActionLink({ label: this.loading ? '刷新中' : '刷新', disabled: this.loading || !this.downloaderId,
+        inline: true, compact: true, action: () => this.load() })
+    }.width('100%').padding({ left: 4, right: 12 })
+    Row() {
+      this.statusBar()
+    }.width('100%').padding({ left: 12, right: 12 })
+    Row({ space: 8 }) {
+      TextInput({ placeholder: '搜索种子名称', text: this.filter.query }).layoutWeight(1).height(36)
+        .fontSize(14).fontColor(AppTheme.currentTextPrimary).placeholderColor(AppTheme.currentTextMuted)
+        .backgroundColor(AppTheme.currentCardBackground).borderRadius(AppTheme.radiusCard)
+        .cancelButton({ style: CancelButtonStyle.INPUT }).onChange(value => {
+          const filter = this.filter.copy();
+          filter.query = value;
+          this.apply(filter);
+        })
+      ActionLink({ label: '筛选', inline: true, selected: this.filter.advanced,
+        action: () => this.open(TorrentPanel.Filters) })
+    }.padding({ left: 12, right: 12 }).width('100%')
+    Scroll() {
+      Row({ space: 6 }) {
+        ForEach(TORRENT_STATES, (label: string, index: number) => {
+          Text(label).fontSize(12).fontWeight(this.filter.state === index ? FontWeight.Bold : FontWeight.Normal)
+            .fontColor(this.filter.state === index ? AppTheme.onAccent : AppTheme.currentTextSecondary)
+            .padding({ left: 10, right: 10, top: 8, bottom: 8 }).borderRadius(AppTheme.radiusButton)
+            .backgroundColor(this.filter.state === index ? AppTheme.currentAccent : AppTheme.currentSurface)
+            .onClick(() => {
+              const filter = this.filter.copy();
+              filter.state = index;
+              this.apply(filter);
+            })
+        }, (label: string) => label)
+      }.padding({ left: 12, right: 12 })
+    }.scrollable(ScrollDirection.Horizontal).width('100%').scrollBar(BarState.Off).align(Alignment.Start)
+  }
+
+  @Builder
+  private list() {
+    if (this.wide) {
+      Scroll() {
+        Column({ space: 6 }) {
+          Row({ space: 6 }) {
+            Text('名称').layoutWeight(1).fontSize(13).fontColor(AppTheme.currentTextMuted)
+            ForEach(this.columns, (label: string) => {
+              Text(label).fontSize(13).fontColor(AppTheme.currentTextMuted).width(78).textAlign(TextAlign.End)
+            }, (label: string) => label)
+          }.padding({ left: 12, right: 12 }).width('100%')
+          this.torrentRows()
+        }.height('100%').constraintSize({ minWidth: '100%' }).width(260 + this.columns.length * 84)
+      }.scrollable(ScrollDirection.Horizontal).align(Alignment.Start).layoutWeight(1).height('100%')
+    } else {
+      this.torrentRows()
+    }
+  }
+
+  @Builder
+  private torrentRows() {
+    ListRefresh({ refresh: async () => { await this.load(); } }) {
+    List({ space: 8, scroller: this.scroller }) {
+      Repeat<Torrent>(this.rows).each((row: RepeatItem<Torrent>) => {
+        ListItem() {
+          Row({ space: 6 }) {
+            if (this.selecting) {
+              Text(this.selection.has(row.item.identity) ? '✓' : '○').fontSize(20).fontColor(AppTheme.currentAccent)
+                .width(24).textAlign(TextAlign.Center)
+            }
+            if (this.wide) {
+              Text(row.item.name).fontSize(13).fontColor(AppTheme.currentTextPrimary).layoutWeight(1)
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              ForEach(this.columns, (label: string) => {
+                TorrentCell({ row: row.item, field: label }).width(78)
+              }, (label: string) => label)
+            } else {
+              TorrentTile({ torrent: row.item }).layoutWeight(1)
+            }
+          }.width('100%').constraintSize({ minHeight: 44 })
+          .backgroundColor(this.wide && this.current?.identity === row.item.identity ? AppTheme.accentLight : Color.Transparent)
+        }.onClick(() => this.select(row.item)).gesture(LongPressGesture().onAction(() => {
+          if (!this.selecting) this.selecting = true;
+          this.select(row.item);
+        })).swipeAction({ start: this.torrentSwipeStart(row.item), end: this.torrentSwipeEnd(row.item), edgeEffect: SwipeEdgeEffect.Spring })
+      }).key((item: Torrent) => item.identity).virtualScroll()
+    }.cachedCount(4).scrollBar(BarState.Auto).width('100%').height('100%')
+    .padding({ left: 12, right: 12, bottom: 8 })
+    }
   }
 
   build() {
-    Column({ space: 8 }) {
-      // 顶部：返回 + 名称 + 连接状态 + 刷新
-      Row({ space: 8 }) {
-        Text('‹')
-          .fontSize(22)
-          .fontColor(AppTheme.currentTextPrimary)
-          .onClick(() => router.back())
-          .padding({ left: 8, right: 4 })
-        Text(this.downloaderName)
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(AppTheme.currentTextPrimary)
-          .layoutWeight(1)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Circle({ width: 8, height: 8 })
-          .fill(this.wsConnected ? AppTheme.success : AppTheme.textDisabled)
-        Text(`${this.filtered().length}`)
-          .fontSize(12)
-          .fontColor(AppTheme.currentTextMuted)
-        Text('↻')
-          .fontSize(18)
-          .fontColor(AppTheme.currentTextSecondary)
-          .onClick(() => this.load())
-          .padding(8)
+    Column({ space: 10 }) {
+      this.torrentToolbar()
+      if (this.error) {
+        Text(this.error).fontSize(13).fontColor(AppTheme.danger)
       }
-      .width('100%')
-      .padding({ left: 8, right: 12, top: 4, bottom: 4 })
-
-      // 种子名称搜索
-      TextInput({ placeholder: '搜索种子名称', text: this.searchText })
-        .placeholderColor(AppTheme.currentTextMuted)
-        .placeholderFont({ size: 12 })
-        .fontSize(13)
-        .height(34)
-        .margin({ left: 8, right: 12 })
-        .backgroundColor(AppTheme.currentCardBackground)
-        .borderRadius(10)
-        .onChange((value: string) => {
-          this.searchText = value;
-        })
-
-      // 筛选条
-      Scroll() {
+      if (this.selecting) {
         Row({ space: 8 }) {
-          this.filterChip('全部', TorrentFilter.All)
-          this.filterChip('下载中', TorrentFilter.Downloading)
-          this.filterChip('做种中', TorrentFilter.Seeding)
-          this.filterChip('等待中', TorrentFilter.Waiting)
-          this.filterChip('已停止', TorrentFilter.Stopped)
-          this.filterChip('错误', TorrentFilter.ErrorFilter)
-        }
-        .padding({ left: 12, right: 12 })
+          Text('已选 ' + this.selection.size).fontSize(13).fontColor(AppTheme.currentTextPrimary).layoutWeight(1)
+          ActionLink({ label: '全选结果', inline: true, action: () => this.selection = new Set(this.rows.map(t => t.identity)) })
+          ActionLink({ label: '清空', inline: true, action: () => this.selection = new Set() })
+          ActionLink({ label: '操作', inline: true, selected: true, disabled: !this.selection.size, action: () => this.actions() })
+        }.width('100%').padding({ left: 12, right: 12 })
       }
-      .scrollable(ScrollDirection.Horizontal)
-      .width('100%')
-
-      // 列表区
-      if (this.loading && this.torrents.length === 0) {
-        LoadingView()
-      } else if (this.error.length > 0 && this.torrents.length === 0) {
-        Column({ space: 12 }) {
-          ErrorView(this.error)
-          Button('重试')
-            .onClick(() => {
-              this.loading = true;
-              this.load();
-            })
-            .type(ButtonType.Normal)
-            .borderRadius(AppTheme.radiusButton)
-        }
-      } else if (this.torrents.length === 0) {
-        EmptyView('暂无种子')
-      } else if (this.filtered().length === 0) {
-        EmptyView('当前筛选无结果')
-      } else {
-        List({ space: 8 }) {
-          ForEach(this.filtered(), (t: Torrent) => {
-            ListItem() {
-              TorrentTile({ torrent: t })
+      if (this.rows.length && this.wide) {
+        Row({ space: 12 }) {
+          this.list()
+          Column() {
+            if (this.current) {
+              Scroll() {
+                TorrentInspector({ item: this.current, deviceId: this.downloaderId, wide: true,
+                  close: () => this.current = null, operate: () => {
+                    this.endSelection();
+                    this.actions();
+                  } })
+              }.align(Alignment.Top).height('100%')
+            } else {
+              EmptyView('选择种子查看详情')
             }
-            .onClick(() => this.showActionMenu(t))
-          }, (t: Torrent) => `${t.hashString}-${t.percentDone.toFixed(3)}-${t.rateDownload}-${t.rateUpload}`)
+          }.width(320).height('100%').backgroundColor(AppTheme.currentCardBackground)
+          .borderRadius(AppTheme.radiusCard)
+        }.width('100%').layoutWeight(1).alignItems(VerticalAlign.Top).padding({ right: 12 })
+      } else if (this.rows.length) {
+        this.list()
+      } else if (this.loading) {
+        LoadingView()
+      } else if (!this.total && !this.error) {
+        ListRefresh({ refresh: async () => { await this.load(); } }) { EmptyView('暂无种子') }
+      } else if (this.total) {
+        ListRefresh({ refresh: async () => { await this.load(); } }) {
+          Column() {
+            EmptyView('当前筛选无结果')
+            ActionLink({ label: '重置筛选', inline: true, action: () => this.apply(new TorrentFilter()) })
+          }
         }
-        .scrollBar(BarState.Auto)
-        .padding({ left: 12, right: 12, bottom: 24 })
-        .width('100%')
-        .layoutWeight(1)
       }
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(AppTheme.currentBackground)
-    .padding({ top: SafeArea.topPadding })
-    .bindSheet(this.menuVisible, this.torrentMenuSheet(), { radius: AppTheme.sheetRadius,
-      height: 260,
-      dragBar: false,
-      onDisappear: () => {
-        this.menuVisible = false;
-      }
-    })
+    }.width('100%').height('100%').backgroundColor(AppTheme.currentBackground)
+    .padding({ top: SafeArea.topPadding + 4, bottom: SafeArea.bottomPadding })
+    .onAreaChange((_, area) => this.wide = Number(area.width) >= 880)
+    .bindSheet(this.visible, this.sheet(), { radius: AppTheme.sheetRadius, height: SheetSize.FIT_CONTENT, showClose: false,
+      backgroundColor: AppTheme.currentCardBackground, dragBar: false,
+      onDisappear: () => { this.visible = false; this.targets = []; } })
   }
 }

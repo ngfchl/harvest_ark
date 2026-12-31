@@ -19,8 +19,10 @@ export struct DownloaderEditor {
   @State error: string = '';
   @State busy: boolean = false;
   @State pathError: boolean = false;
+  private alive: boolean = true;
 
   aboutToAppear(): void {
+    this.alive = true;
     if (this.initial) {
       this.draft = Downloader.fromJson(JSON.parse(JSON.stringify(this.initial)) as JsonMap);
       this.draft.torrentPath = this.initial.torrentPath;
@@ -30,6 +32,8 @@ export struct DownloaderEditor {
     }
     this.loadPaths();
   }
+
+  aboutToDisappear(): void { this.alive = false; }
 
   private async loadPaths(): Promise<void> {
     try {
@@ -50,8 +54,8 @@ export struct DownloaderEditor {
   private async save(): Promise<void> {
     if (this.busy) return;
     const d = this.draft;
-    if (!d.name.trim() || !d.host.trim() || !d.username.trim() || !d.password) {
-      this.error = '请填写名称、主机、用户名和密码';
+    if (!d.name.trim() || !d.host.trim() || !d.username.trim() || (!this.initial && !d.password)) {
+      this.error = this.initial ? '请填写名称、主机和用户名' : '请填写名称、主机、用户名和密码';
       return;
     }
     if (!/^\d+$/.test(this.port) || Number(this.port) < 1 || Number(this.port) > 65535) {
@@ -70,24 +74,27 @@ export struct DownloaderEditor {
     const authority = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
     const body: JsonMap = {
       'name': d.name.trim(), 'category': d.clientType === 'transmission' ? 'Tr' : 'Qb', 'protocol': d.protocol,
-      'host': host, 'port': Number(this.port), 'username': d.username.trim(), 'password': d.password,
+      'host': host, 'port': Number(this.port), 'username': d.username.trim(),
       'is_active': d.isActive, 'brush': d.brush, 'torrent_path': d.torrentPath.trim(), 'sort_id': d.sortId,
       'external_host': d.url.trim() || `${d.protocol}://${authority}:${this.port}`
     };
+    if (this.initial) body['id'] = Number(this.initial.id);
+    if (d.password) body['password'] = d.password;
     this.busy = true;
     this.error = '';
     try {
-      if (this.initial) {
-        body['id'] = Number(this.initial.id);
-        await Http.put<Object>(`${API.DOWNLOADER_LIST}/${this.initial.id}`, body);
-      } else {
-        await Http.post<Object>(API.DOWNLOADER_LIST, body);
-      }
+      const result = this.initial ?
+        await Http.put<JsonMap>(`${API.DOWNLOADER_LIST}/${this.initial.id}`, body) :
+        await Http.post<JsonMap>(API.DOWNLOADER_LIST, body);
+      if (!this.alive) return;
+      const valid = result && typeof result === 'object' && !Array.isArray(result) &&
+        !!ModelsSafe.str(result, ['id']) && (!this.initial || String(result['id']) === this.initial.id);
+      if (!valid) throw new Error('未确认保存，请刷新下载器列表后核对');
       this.saved();
     } catch (e) {
-      this.error = e instanceof HttpError ? e.detail : '保存下载器失败';
+      if (this.alive) this.error = e instanceof HttpError ? e.detail : (e as Error).message || '保存下载器失败';
     } finally {
-      this.busy = false;
+      if (this.alive) this.busy = false;
     }
   }
 
@@ -97,12 +104,14 @@ export struct DownloaderEditor {
       `删除「${this.initial.name}」的连接配置后，使用该下载器的方案需要重新选择下载器。`, true)) return;
     this.busy = true;
     try {
-      await Http.delete<Object>(`${API.DOWNLOADER_LIST}/${this.initial.id}`);
+      const affected = await Http.delete<number>(`${API.DOWNLOADER_LIST}/${this.initial.id}`);
+      if (!this.alive) return;
+      if (!(Number(affected) > 0)) throw new Error('未确认删除，请刷新下载器列表后核对');
       this.saved();
     } catch (e) {
-      this.error = e instanceof HttpError ? e.detail : '删除失败';
+      if (this.alive) this.error = e instanceof HttpError ? e.detail : (e as Error).message || '删除失败';
     } finally {
-      this.busy = false;
+      if (this.alive) this.busy = false;
     }
   }
 
@@ -120,7 +129,7 @@ export struct DownloaderEditor {
           FormField({ label: '主机', value: this.draft.host, hint: '域名或 IP', change: v => this.draft.host = v })
           FormField({ label: '端口', value: this.port, type: InputType.Number, change: v => this.port = v })
           FormField({ label: '用户名', value: this.draft.username, change: v => this.draft.username = v })
-          FormField({ label: '密码', value: this.draft.password, type: InputType.Password, change: v => this.draft.password = v })
+          FormField({ label: '密码', hint: this.initial ? '留空保留原密码' : '请输入密码', value: this.draft.password, type: InputType.Password, change: v => this.draft.password = v })
           FormField({ label: '外部地址', hint: '留空按主机和端口生成', value: this.draft.url, change: v => this.draft.url = v })
           if (this.paths.length) {
             FormSelect({ label: '服务器目录', values: this.paths, selectedIndex: this.paths.indexOf(this.draft.torrentPath),
@@ -129,12 +138,12 @@ export struct DownloaderEditor {
           FormField({ label: '种子路径', hint: this.pathError ? '目录加载失败，可手动填写' : '输入服务器上的目录',
             value: this.draft.torrentPath, change: v => this.draft.torrentPath = v })
           FormSwitch({ label: '启用下载器', checked: this.draft.isActive, change: v => this.draft.isActive = v })
-          FormSwitch({ label: '刷流', checked: this.draft.brush, change: v => this.draft.brush = v })
+          FormSwitch({ label: '参与辅种', checked: this.draft.participates, change: v => this.draft.brush = !v })
           if (this.initial) {
             ActionLink({ label: '删除下载器', danger: true, action: () => this.remove() })
           }
         }.width('100%').padding({ bottom: 10 })
-      }.layoutWeight(1).align(Alignment.Top)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(200) }).align(Alignment.Top)
       if (this.error) {
         Text(this.error).fontSize(13).fontColor(AppTheme.danger)
       }
@@ -142,7 +151,7 @@ export struct DownloaderEditor {
         .onClick(() => this.save())
         .type(ButtonType.Normal)
         .borderRadius(AppTheme.radiusButton)
-    }.width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground)
     .padding({ left: 18, right: 18, top: 8, bottom: SafeArea.bottomPadding + 12 }).enabled(!this.busy)
   }
 }

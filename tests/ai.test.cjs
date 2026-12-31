@@ -90,3 +90,66 @@ test('服务器当天倒序历史恢复成正序会话，多轮上下文不混�
   assert.equal(turns[1].status,'未完成');
   assert.doesNotMatch(aiConversationSystem('',turns),/pending|unmatched/);
 });
+
+function event(answer, name, payload) {
+  answer.accept('event: ' + name);
+  answer.accept('data: ' + JSON.stringify(payload));
+  answer.accept('');
+}
+
+test('Go 逐站昵称与实际站点 ID 分离，同名种子按 tid 区分，推荐保留非推荐项', () => {
+  const answer = new AiAnswer();
+  const one = {site:'alpha', title:'同名', tid:'11', size:1024};
+  const best = {...one, tid:'12'};
+  const other = {...one, site:'beta'};
+  event(answer,'site_search',{site:'站点甲',succeed:true,torrents:[one, best, one]});
+  event(answer,'site_search',{site:'站点乙',succeed:true,torrents:[other]});
+  event(answer,'search_recommend',{groups:{'4K':[best,one], '最佳':[best]}});
+  assert.deepEqual(answer.results.map(m=>[m.group,m.item.siteName,m.item.siteId,m.item.tid]),[
+    ['最佳','站点甲','alpha','12'],['4K','站点甲','alpha','11'],['','站点乙','beta','11']
+  ]);
+  event(answer,'search_recommend',{groups:{}});
+  assert.equal(answer.results.length,3);
+  event(answer,'site_search',{site:'站点甲',succeed:true,count:0,torrents:[]});
+  assert.equal(answer.results.length,1);
+  assert.deepEqual(answer.feedback,['站点甲 · 找到 0 条','站点乙 · 找到 1 条']);
+});
+
+test('站点失败、中断与迟到事件保留部分结果，错误提示不包含查询凭据', () => {
+  const answer = new AiAnswer();
+  event(answer,'site_search',{site:'A',succeed:true,torrents:[{title:'结果',tid:'1'}]});
+  event(answer,'site_search',{site:'B',succeed:false,error:'https://example.org/s?passkey=private'});
+  event(answer,'error',{message:'token=private'});
+  event(answer,'done',{text:'迟到'});
+  assert.doesNotMatch(answer.feedback.join() + answer.error,/private/);
+  assert.equal(answer.results[0].item.title,'结果');
+  assert.equal(answer.complete,false);
+  assert.equal(answer.text,'');
+});
+
+test('工具历史 status 数组恢复为完成状态，只展示工具名，拒绝不完整轨迹', () => {
+  const { aiHistoryTurns, aiHistoryTools } = load('Ai');
+  const row = {role:'assistant',content:'已找到',status:JSON.stringify([
+    'list_sites({}) => sensitive','search_torrents({"key":"private"}) => detail'
+  ])};
+  assert.equal(aiHistoryTools(row),'调用工具 · list_sites、search_torrents');
+  const turns = aiHistoryTurns([row,{role:'user',content:'找资源'}]);
+  assert.equal(turns[0].status,'已完成');
+  assert.match(aiConversationSystem('',turns),/已找到/);
+  assert.doesNotMatch(JSON.stringify(turns),/sensitive|private|detail/);
+  for(const status of ['[','[]','["error"]','[1]','cancelled','failed']){
+    assert.equal(aiHistoryTurns([{...row,status},{role:'user',content:'问题'}])[0].status,'未完成');
+  }
+});
+
+test('历史按降序 ID 翻页，兼容数字和字符串重复项，拒绝空页与倒退游标', () => {
+  const { AiHistoryPage } = load('Ai');
+  const page = AiHistoryPage.merge({items:[{id:9},{id:'9'},{id:8},{id:8}],has_more:true,next_cursor:8},[],0,false);
+  assert.deepEqual(page.rows.map(r=>r.id),[9,8]);
+  for(const next_cursor of [0,8,9,1.5,'NaN']){
+    const next = AiHistoryPage.merge({items:[{id:'8'},{id:7},{id:7}],has_more:true,next_cursor},page.rows,8,true);
+    assert.deepEqual(next.rows.map(r=>r.id),[9,8,7]);
+    assert.equal(next.cursor,0);
+  }
+  assert.equal(AiHistoryPage.merge({items:[],has_more:true,next_cursor:7},page.rows,8,true).cursor,0);
+});

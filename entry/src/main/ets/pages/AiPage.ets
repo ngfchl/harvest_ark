@@ -4,7 +4,8 @@ import { Http, HttpLineStream } from '../common/Http';
 import { AccessControl } from '../common/AccessControl';
 import { AppTheme } from '../common/AppTheme';
 import { SafeArea } from '../common/SafeArea';
-import { AiAnswer, AiConfig, AiTurn, AiUsage, AiRequestGate, AiHistoryPage, aiHistoryTurns, aiConversationSystem, diagnosisSummary } from '../model/Ai';
+import { AiAnswer, AiConfig, AiTurn, AiUsage, AiRequestGate, AiHistoryPage, AiSearchMatch,
+  aiHistoryTurns, aiHistoryTools, aiConversationSystem, diagnosisSummary } from '../model/Ai';
 import { ModelsSafe, SiteInfo } from '../model/Models';
 import { SearchTorrent, searchRows } from '../model/SearchModels';
 import { FormField, FormSelect, FormSwitch } from '../components/FormControls';
@@ -14,6 +15,7 @@ import { AI_PRESETS, AI_QUICK_COMMANDS, matchAiCommands, AiQuickCommand, AiPrese
 import { MarkdownText } from '../components/MarkdownText';
 import { Clipboard } from '../common/Clipboard';
 import { formatSize } from '../components/Widgets';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 type JsonMap = Record<string, Object>;
 
@@ -22,8 +24,10 @@ struct AiChatBubble {
   @Prop question: string = '';
   @Prop answer: string = '';
   @Prop status: string = '';
-  @Prop matches: SearchTorrent[] = [];
+  @Prop matches: AiSearchMatch[] = [];
   @Prop feedback: string[] = [];
+  @Prop tools: string = '';
+  @State visibleCount: number = 10;
   copy: (answer: string) => void = () => {};
   pushItem: (item: SearchTorrent) => void = () => {};
 
@@ -68,6 +72,9 @@ struct AiChatBubble {
         } else if (this.status !== '已完成') {
           Text('本次没有收到完整回答').fontSize(13).fontColor(AppTheme.currentTextMuted)
         }
+        if (this.tools) {
+          Text(this.tools).fontSize(12).fontColor(AppTheme.currentTextSecondary).width('100%')
+        }
         if (this.feedback.length) {
           Column({ space: 5 }) {
             Text('搜索进度 · ' + this.feedback.length + ' 个站点').fontSize(12)
@@ -81,24 +88,29 @@ struct AiChatBubble {
         if (this.matches.length) {
           Text('搜索结果 · ' + this.matches.length + ' 条').fontSize(13)
             .fontWeight(FontWeight.Medium).fontColor(AppTheme.currentTextSecondary)
-          ForEach(this.matches, (item: SearchTorrent) => {
+          ForEach(this.matches.slice(0, this.visibleCount), (match: AiSearchMatch) => {
             Column({ space: 5 }) {
-              Text(item.title).fontSize(14).fontWeight(FontWeight.Medium)
+              Text(match.item.title).fontSize(14).fontWeight(FontWeight.Medium)
                 .fontColor(AppTheme.currentTextPrimary).width('100%').wordBreak(WordBreak.BREAK_ALL)
               Row({ space: 6 }) {
-                Text([item.siteName, formatSize(item.size)].filter(value => !!value).join(' · '))
+                Text([match.group, match.item.siteName, formatSize(match.item.size)].filter(value => !!value).join(' · '))
                   .fontSize(12).fontColor(AppTheme.currentTextMuted).layoutWeight(1)
                 Button('推送', { type: ButtonType.Normal }).fontSize(12).height(28)
                   .padding({ left: 10, right: 10 })
                   .backgroundColor(AppTheme.tint(AppTheme.navigationAccent, '1A')).fontColor(AppTheme.navigationAccent)
                   .responseRegion(AppTheme.touchRegion(28)).onClick(() => {
-                    this.pushItem(item);
+                    this.pushItem(match.item);
                   })
                   .borderRadius(AppTheme.radiusButton)
               }.width('100%')
             }.width('100%').alignItems(HorizontalAlign.Start).padding(10)
               .borderRadius(8).backgroundColor(AppTheme.currentSurface)
-          }, (_item: SearchTorrent, i: number) => String(i))
+          }, (match: AiSearchMatch) => JSON.stringify([match.key, match.group, match.item.siteName,
+            match.item.title, match.item.size]))
+          if (this.matches.length > this.visibleCount) {
+            ActionLink({ label: '加载更多结果（剩余 ' + (this.matches.length - this.visibleCount) + ' 条）',
+              action: () => this.visibleCount += 10 })
+          }
         }
       }.width('100%').alignItems(HorizontalAlign.Start).padding(12)
         .borderRadius({ topLeft: 4, topRight: 14, bottomLeft: 14, bottomRight: 14 })
@@ -122,7 +134,7 @@ struct AiPage {
   @State answer: string = '';
   @State writing: boolean = false;
   @State streaming: boolean = true;
-  @State matches: SearchTorrent[] = [];
+  @State matches: AiSearchMatch[] = [];
   @State models: string[] = [];
   @State dates: string[] = [];
   @State date: string = '';
@@ -155,6 +167,7 @@ struct AiPage {
   private stream: HttpLineStream | null = null;
   private requests: AiRequestGate = new AiRequestGate();
   private scroller: Scroller = new Scroller();
+  private historyScroller: ListScroller = new ListScroller();
   private alive: boolean = true;
   private writeAllowed: boolean = false;
   private transcriptLoaded: boolean = false;
@@ -338,10 +351,12 @@ struct AiPage {
           const result = new AiAnswer();
           await Http.postStream(API.AI_CHAT + '/stream', body, stream, line => {
             if (this.stream !== stream || !this.requests.accepts()) return;
+            const feedback = result.feedback;
+            const matches = result.results;
             result.accept(line);
             this.answer = result.text;
-            this.feedback = result.feedback.slice();
-            this.matches = result.results.slice();
+            if (feedback !== result.feedback) this.feedback = result.feedback;
+            if (matches !== result.results) this.matches = result.results;
           });
           if (this.stream !== stream || !this.requests.accepts()) return;
           if (result.error) throw new Error(result.error);
@@ -494,7 +509,7 @@ struct AiPage {
     }
     ForEach(this.turns, (turn: AiTurn, index: number) => {
       AiChatBubble({ question: turn.question, answer: turn.answer, status: turn.status, matches: turn.matches,
-        feedback: turn.feedback, copy: answer => this.copyAnswer(answer), pushItem: item => {
+        feedback: turn.feedback, tools: turn.tools, copy: answer => this.copyAnswer(answer), pushItem: item => {
           this.target = item;
           this.push = true;
         } })
@@ -664,19 +679,44 @@ struct AiPage {
   }
 
   @Builder
+  private aiHistorySwipeStart(row: JsonMap) {
+    ListSwipeAction('复制', false, false, () => performSwipeAction(this.historyScroller, async () => {
+      await Clipboard.copy(String(row['content'] ?? ''));
+    }))
+  }
+
+  @Builder
+  private aiHistorySwipeEnd(row: JsonMap) {
+    ListSwipeAction('刷新', false, this.busy,
+      () => performSwipeAction(this.historyScroller, () => this.historyPage(false)))
+  }
+
+  @Builder
   private historyPanel() {
     FormSelect({ label: '对话日期', values: this.dates, selectedIndex: this.dates.indexOf(this.date),
       hint: '暂无日期', change: i => {
         this.date = this.dates[i];
         this.history = [];
+        this.cursor = 0;
         this.perform(() => this.historyPage(false));
       } })
-    ForEach(this.history, (row: JsonMap) => {
-      Text(`${row['role'] === 'user' ? '我' : '助手'}  ${row['created_at'] ?? ''}`)
-        .fontColor(AppTheme.currentTextMuted).fontSize(13)
-      MarkdownText({ content: String(row['content'] ?? ''), textSize: 14 })
-      Divider().color(AppTheme.currentBorder)
-    }, (row: JsonMap) => String(row['id']))
+    ListRefresh({ refresh: () => this.historyPage(false) }) {
+      List({ space: 6, scroller: this.historyScroller }) {
+        ForEach(this.history, (row: JsonMap) => {
+          ListItem() {
+            Column({ space: 6 }) {
+              Text(`${row['role'] === 'user' ? '我' : '助手'}  ${row['created_at'] ?? ''}`)
+                .fontColor(AppTheme.currentTextMuted).fontSize(13)
+              if (aiHistoryTools(row)) {
+                Text(aiHistoryTools(row)).fontColor(AppTheme.currentTextSecondary).fontSize(12)
+              }
+              MarkdownText({ content: String(row['content'] ?? ''), textSize: 14 })
+              Divider().color(AppTheme.currentBorder)
+            }.width('100%').alignItems(HorizontalAlign.Start)
+          }.swipeAction({ start: this.aiHistorySwipeStart(row), end: this.aiHistorySwipeEnd(row), edgeEffect: SwipeEdgeEffect.Spring })
+        }, (row: JsonMap, index: number) => this.date + '-' + String(row['id'] ?? 'row-' + index))
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(154) }).width('100%')
+    }
     if (this.cursor > 0) {
       ActionLink({ label: '加载更多', action: () => this.perform(() => this.historyPage(true)) })
     } else if (!this.history.length && !this.busy) {
@@ -752,7 +792,7 @@ struct AiPage {
 
   @Builder
   private pushSheet() {
-    PushTorrentSheet({ torrent: this.target, siteId: this.target?.siteId ?? '', close: () => this.push = false })
+    PushTorrentSheet({ resources: this.target ? [this.target] : [], close: () => this.push = false })
   }
 
   build() {
@@ -816,6 +856,6 @@ struct AiPage {
       const height = Number.parseFloat(String(area.height));
       if (Number.isFinite(height) && height > 0) this.compactHeight = height < 570;
     })
-    .bindSheet(this.push, this.pushSheet(), { radius: AppTheme.sheetRadius, height: SheetSize.LARGE, onDisappear: () => this.push = false })
+    .bindSheet(this.push, this.pushSheet(), { radius: AppTheme.sheetRadius, height: SheetSize.FIT_CONTENT, showClose: false, onDisappear: () => this.push = false })
   }
 }

@@ -2,6 +2,7 @@ import { MarkdownText } from '../components/MarkdownText';
 import { formattedResult } from '../model/Markdown';
 import { redactLog } from '../model/Redaction';
 import { Clipboard } from '../common/Clipboard';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 import { AppState } from '../state/AppState';
 import { Http, HttpError } from '../common/Http';
 import { API } from '../common/Api';
@@ -42,7 +43,7 @@ export struct TasksPage {
   private detailTimer: number = -1;
   private sessionRevision: number = AppState.I.sessionRevision;
   private disposed: boolean = false;
-  private scroller: Scroller = new Scroller();
+  private scroller: ListScroller = new ListScroller();
   private screenshotTarget: ScreenshotTarget = new ScreenshotTarget('harvest-tasks-content', this.scroller);
 
   aboutToAppear(): void {
@@ -181,6 +182,35 @@ export struct TasksPage {
         this.saving = false;
       }
     }
+  }
+
+  @Builder
+  private taskSwipeStart(task: ScheduleTask) {
+    ListSwipeAction('执行', false, this.saving, () => performSwipeAction(this.scroller, () => this.exec(task)))
+  }
+
+  @Builder
+  private taskSwipeEnd(task: ScheduleTask) {
+    ListSwipeAction('编辑', false, this.saving, () => performSwipeAction(this.scroller, () => this.openEditor(task)))
+  }
+
+  @Builder
+  private resultSwipeStart(result: TaskResult) {
+    ListSwipeAction('详情', false, false, () => performSwipeAction(this.scroller, () => this.showResult(result)))
+  }
+
+  private async copyResultItem(result: TaskResult): Promise<void> {
+    try {
+      await Clipboard.copy(formattedResult(result.summary));
+      this.toast('已复制执行结果');
+    } catch {
+      this.toast('复制失败');
+    }
+  }
+
+  @Builder
+  private resultSwipeEnd(result: TaskResult) {
+    ListSwipeAction('复制', false, false, () => performSwipeAction(this.scroller, () => this.copyResultItem(result)))
   }
 
   private openEditor(task: ScheduleTask | null): void {
@@ -339,7 +369,7 @@ export struct TasksPage {
       }
       Scroll() {
         MarkdownText({ content: redactLog(formattedResult(this.detail.summary)) || '暂无结果内容' })
-      }.layoutWeight(1).width('100%').align(Alignment.TopStart)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(295) }).width('100%').align(Alignment.TopStart)
       Button('复制完整结果').height(44).width('100%').enabled(!!this.detail.summary)
         .fontColor(AppTheme.currentAccent).backgroundColor(AppTheme.accentLight).onClick(() => this.copyResult())
         .type(ButtonType.Normal)
@@ -351,7 +381,7 @@ export struct TasksPage {
           .type(ButtonType.Normal)
           .borderRadius(AppTheme.radiusButton)
       }
-    }.width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground)
     .padding({ left: 20, right: 20, top: 10, bottom: SafeArea.bottomPadding + 12 })
   }
 
@@ -392,16 +422,20 @@ export struct TasksPage {
         if (this.visibleTasks().length) {
           this.scheduleContent()
         } else {
-          EmptyView(this.query ? '没有匹配的计划任务' : '暂无计划任务')
+          ListRefresh({ refresh: () => this.load() }) {
+            EmptyView(this.query ? '没有匹配的计划任务' : '暂无计划任务')
+          }
         }
       } else if (this.visibleResults().length) {
         this.resultContent()
       } else {
-        EmptyView(this.query ? '没有匹配的执行记录' : '暂无执行记录')
+        ListRefresh({ refresh: () => this.load() }) {
+          EmptyView(this.query ? '没有匹配的执行记录' : '暂无执行记录')
+        }
       }
     }.width('100%').height('100%')
     .bindSheet(this.menuVisible, this.sheet(), { radius: AppTheme.sheetRadius,
-      height: this.panel === TaskPanel.Menu ? 260 : SheetSize.LARGE,
+      height: SheetSize.FIT_CONTENT,
       showClose: false,
       backgroundColor: AppTheme.currentCardBackground,
       onDisappear: () => {
@@ -433,11 +467,12 @@ export struct TasksPage {
 
   @Builder
   private scheduleContent() {
+    ListRefresh({ refresh: () => this.load() }) {
     List({ space: 10, scroller: this.scroller }) {
       ForEach(this.visibleTasks(), (t: ScheduleTask) => {
         ListItem() {
           this.taskCard(t)
-        }
+        }.swipeAction({ start: this.taskSwipeStart(t), end: this.taskSwipeEnd(t), edgeEffect: SwipeEdgeEffect.Spring })
       }, (t: ScheduleTask) => `${this.revision}:${t.id}`)
     }
     .id('harvest-tasks-content')
@@ -445,8 +480,8 @@ export struct TasksPage {
     .scrollBar(BarState.Auto)
     .padding({ left: 16, right: 16 })
     .contentEndOffset(80 + SafeArea.bottomPadding)
-    .layoutWeight(1)
-    .width('100%')
+    .height('100%')
+    }
   }
 
   @Builder
@@ -617,19 +652,20 @@ export struct TasksPage {
 
   @Builder
   private resultContent() {
+    ListRefresh({ refresh: () => this.load() }) {
     List({ space: 10, scroller: this.scroller }) {
       ForEach(this.visibleResults(), (r: TaskResult) => {
         ListItem() {
           this.resultCard(r)
-        }
+        }.swipeAction({ start: this.resultSwipeStart(r), end: this.resultSwipeEnd(r), edgeEffect: SwipeEdgeEffect.Spring })
       }, (r: TaskResult, index: number) => `${this.revision}:${r.displayId}:${index}`)
     }
     .listDirection(Axis.Vertical)
     .scrollBar(BarState.Auto)
     .padding({ left: 16, right: 16 })
     .contentEndOffset(80 + SafeArea.bottomPadding)
-    .layoutWeight(1)
-    .width('100%')
+    .height('100%')
+    }
   }
 
   @Builder

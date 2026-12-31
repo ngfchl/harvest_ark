@@ -294,14 +294,14 @@ export struct ScheduleEditor {
             FormSwitch({ label: '启用任务', checked: this.draft.enabled,
               change: (value: boolean) => this.draft.enabled = value })
           }.width('100%').alignItems(HorizontalAlign.Start).enabled(!this.saving)
-        }.layoutWeight(1).width('100%').align(Alignment.TopStart)
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(212) }).width('100%').align(Alignment.TopStart)
         if (this.error) Text(this.error).fontSize(13).fontColor(AppTheme.danger)
         Button(this.saving ? '保存中…' : '保存任务').width('100%').height(44).backgroundColor(AppTheme.currentAccent)
           .enabled(!this.saving).onClick(() => this.save())
           .type(ButtonType.Normal)
           .borderRadius(AppTheme.radiusButton)
       }
-    }.width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground)
     .padding({ left: 20, right: 20, top: 10, bottom: SafeArea.bottomPadding + 12 })
   }
 }

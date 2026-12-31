@@ -1,4 +1,5 @@
 import { ModelsSafe } from './Models';
+import { redactLog } from './Redaction';
 import { searchRows, SearchTorrent } from './SearchModels';
 
 type JsonMap = Record<string, Object>;
@@ -53,13 +54,50 @@ export class AiConfig {
   }
 }
 
+export class AiSearchMatch {
+  item: SearchTorrent;
+  key: string;
+  group: string;
+
+  constructor(row: JsonMap, site: string, group: string = '') {
+    // Go 的外层 site 是昵称，精简后的种子用 site 传递原始 site_id。
+    const item = SearchTorrent.fromJson(row, String(row['site'] || site));
+    if (site) item.siteName = site;
+    if (!item.siteName) item.siteName = item.siteId;
+    this.item = item;
+    this.group = group;
+    this.key = JSON.stringify([item.siteId, item.tid || item.detailUrl || item.url ||
+      JSON.stringify([item.title, item.size, item.subtitle])]);
+  }
+}
+
 export class AiAnswer {
   text: string = '';
   error: string = '';
   complete: boolean = false;
-  results: SearchTorrent[] = [];
+  results: AiSearchMatch[] = [];
   feedback: string[] = [];
   private event: string = '';
+  private sites: Map<string, AiSearchMatch[]> = new Map();
+  private progress: Map<string, string> = new Map();
+  private recommended: AiSearchMatch[] = [];
+
+  private mergeResults(): void {
+    const all = new Map<string, AiSearchMatch>();
+    this.sites.forEach(items => {
+      for (const match of items) all.set(match.key, match);
+    });
+    // 推荐仅覆盖 max_count 条，保留逐站已经收到的其余结果。
+    const ordered = new Map<string, AiSearchMatch>();
+    for (const match of this.recommended) {
+      if (ordered.has(match.key)) continue;
+      const source = all.get(match.key);
+      if (source) match.item = source.item;
+      ordered.set(match.key, match);
+      all.delete(match.key);
+    }
+    this.results = Array.from(ordered.values()).concat(Array.from(all.values()));
+  }
 
   accept(line: string): void {
     if (this.complete || this.error) return;
@@ -79,40 +117,40 @@ export class AiAnswer {
     } catch {
       return;
     }
-    if (!data) return;
-    if (this.event === 'delta') this.text += String(data['content'] ?? '');
-    if (this.event === 'done') {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const event = this.event;
+    this.event = '';
+    if (event === 'delta') this.text += String(data['content'] ?? '');
+    if (event === 'done') {
       this.text = String(data['text'] || this.text);
       this.complete = true;
     }
-    if (this.event === 'error') this.error = String(data['message'] || 'AI 回答失败');
-    if (this.event === 'site_search') {
-      const site = String(data['site'] ?? '站点');
-      const detail = ModelsSafe.bool(data, ['succeed']) ? '找到 ' + Number(data['count'] ?? 0) + ' 条' :
-        String(data['error'] || '搜索失败');
-      this.feedback = this.feedback.filter(value => !value.startsWith(site + ' · ')).concat([site + ' · ' + detail]);
-      if (ModelsSafe.bool(data, ['succeed'])) {
-        const results = this.results.filter(item => item.siteName !== site);
-        for (const row of searchRows(data['torrents'])) {
-          const item = SearchTorrent.fromJson(row, site);
-          if (!item.siteName) item.siteName = site;
-          if (item.title && !results.some(old => old.siteId === item.siteId && old.title === item.title)) results.push(item);
-        }
-        this.results = results;
+    if (event === 'error') this.error = redactLog(String(data['message'] || 'AI 回答失败'));
+    if (event === 'site_search') {
+      const site = String(data['site'] || '站点');
+      const ok = ModelsSafe.bool(data, ['succeed']);
+      const rows = searchRows(data['torrents']);
+      const count = Number(data['count'] ?? rows.length);
+      const detail = ok ? '找到 ' + (Number.isSafeInteger(count) && count >= 0 ? count : rows.length) + ' 条' :
+        redactLog(String(data['error'] || '搜索失败'));
+      this.progress.set(site, site + ' · ' + detail);
+      this.feedback = Array.from(this.progress.values());
+      if (ok) {
+        this.sites.set(site, rows.map(row => new AiSearchMatch(row, site)).filter(match => !!match.item.title));
+        this.mergeResults();
       }
     }
-    if (this.event === 'search_recommend' && data['groups']) {
+    if (event === 'search_recommend' && data['groups'] && typeof data['groups'] === 'object') {
       const groups = data['groups'] as JsonMap;
-      const matches: SearchTorrent[] = [];
-      for (const key of Object.keys(groups)) {
+      this.recommended = [];
+      const keys = ['最佳', '4K', '1080P', '720P', '其他'];
+      for (const key of keys.concat(Object.keys(groups).filter(name => !keys.includes(name)))) {
         for (const row of searchRows(groups[key])) {
-          const result = SearchTorrent.fromJson(row);
-          if (result.title && !matches.some(v => v.siteId === result.siteId && v.title === result.title)) {
-            matches.push(result);
-          }
+          const match = new AiSearchMatch(row, '', key);
+          if (match.item.title) this.recommended.push(match);
         }
       }
-      this.results = matches;
+      this.mergeResults();
     }
   }
 }
@@ -121,8 +159,9 @@ export class AiTurn {
   question: string = '';
   answer: string = '';
   status: string = '';
-  matches: SearchTorrent[] = [];
+  matches: AiSearchMatch[] = [];
   feedback: string[] = [];
+  tools: string = '';
 }
 
 export class AiUsage {
@@ -179,10 +218,38 @@ export class AiHistoryPage {
   static merge(raw: JsonMap, previous: JsonMap[], cursor: number, append: boolean): AiHistoryPage {
     const page = new AiHistoryPage();
     const rows = searchRows(raw['items']);
-    page.rows = append ? previous.concat(rows.filter(row => !previous.some(old => old['id'] === row['id']))) : rows;
+    const seen = new Set<string>();
+    page.rows = (append ? previous.concat(rows) : rows).filter(row => {
+      const id = String(row['id'] ?? '');
+      if (!id) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
     const next = Number(raw['next_cursor'] ?? 0);
-    page.cursor = ModelsSafe.bool(raw, ['has_more']) && next > 0 && (!append || next !== cursor) ? next : 0;
+    page.cursor = rows.length && ModelsSafe.bool(raw, ['has_more']) && Number.isSafeInteger(next) &&
+      next > 0 && (!append || next < cursor) ? next : 0;
     return page;
+  }
+}
+
+// Go 将完成的工具调用序列写入 status。仅提取工具名，参数与原始响应不进入 UI 或多轮上下文。
+export function aiHistoryTools(row: JsonMap): string {
+  const status = String(row['status'] ?? '').trim();
+  if (row['role'] !== 'assistant' || !status.startsWith('[')) return '';
+  try {
+    const trace = JSON.parse(status) as Object[];
+    if (!Array.isArray(trace)) return '';
+    const names: string[] = [];
+    for (const entry of trace) {
+      if (typeof entry !== 'string') return '';
+      const match = /^([a-zA-Z_][a-zA-Z0-9_.-]{0,79})\(/.exec(entry);
+      if (!match || !entry.includes(') => ')) return '';
+      names.push(match[1]);
+    }
+    return names.length ? '调用工具 · ' + names.join('、') : '';
+  } catch {
+    return '';
   }
 }
 
@@ -197,7 +264,8 @@ export function aiHistoryTurns(rows: JsonMap[]): AiTurn[] {
       turns.push(turn);
     } else if (row['role'] === 'assistant' && turn && !turn.answer) {
       turn.answer = String(row['content'] ?? '');
-      turn.status = !row['status'] || row['status'] === 'done' ? '已完成' : '未完成';
+      turn.tools = aiHistoryTools(row);
+      turn.status = turn.answer && (!row['status'] || row['status'] === 'done' || turn.tools) ? '已完成' : '未完成';
       turn = null;
     }
   }

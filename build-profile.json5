@@ -9,8 +9,8 @@
         "targetSdkVersion": "26.0.1",
         "buildOption": {
           "strictMode": {
-            "caseSensitiveCheck": true,
-            "useNormalizedOHMUrl": true
+            "caseSensitiveCheck": false,
+            "useNormalizedOHMUrl": false
           }
         }
       },
@@ -22,8 +22,8 @@
         "targetSdkVersion": "26.0.1",
         "buildOption": {
           "strictMode": {
-            "caseSensitiveCheck": true,
-            "useNormalizedOHMUrl": true
+            "caseSensitiveCheck": false,
+            "useNormalizedOHMUrl": false
           }
         }
       }

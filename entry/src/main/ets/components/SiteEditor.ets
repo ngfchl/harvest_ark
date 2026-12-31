@@ -183,7 +183,7 @@ export struct SiteEditor {
                 .onClick(() => this.choose(name))
             }
           }, (name: string) => name)
-        }.width('100%').layoutWeight(1)
+        }.width('100%').constraintSize({ maxHeight: SafeArea.sheetBodyHeight(225) })
       } else if (this.initial && !this.draft.site) {
         LoadingProgress().height(40).width(40)
       } else {
@@ -199,7 +199,7 @@ export struct SiteEditor {
               this.flags()
             }
           }.width('100%').padding({ bottom: 10 })
-        }.layoutWeight(1).align(Alignment.Top)
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(225) }).align(Alignment.Top)
         if (this.error) {
           Text(this.error).fontColor(AppTheme.danger).fontSize(13)
         }
@@ -208,7 +208,7 @@ export struct SiteEditor {
           .type(ButtonType.Normal)
           .borderRadius(AppTheme.radiusButton)
       }
-    }.width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground)
     .padding({ left: 18, right: 18, top: 8, bottom: SafeArea.bottomPadding + 12 }).enabled(!this.busy)
   }
 }

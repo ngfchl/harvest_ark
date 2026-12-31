@@ -8,6 +8,7 @@ import { FILTER_GROUPS, ResourceFilter, SearchSettings, SearchTorrent } from '..
 export struct SearchChip {
   @Prop label: string = '';
   @Prop selected: boolean = false;
+  @Prop disabled: boolean = false;
   action: () => void = () => {};
 
   build() {
@@ -18,6 +19,7 @@ export struct SearchChip {
       .border({ width: 1, color: this.selected ? AppTheme.navigationAccent : AppTheme.chipBorder })
       .padding({ left: 12, right: 12 }).height(32).borderRadius(AppTheme.radiusButton)
       .responseRegion(AppTheme.touchRegion(32)).accessibilitySelected(this.selected)
+      .enabled(!this.disabled).opacity(this.disabled ? 0.45 : 1)
       .onClick(() => this.action())
   }
 }
@@ -135,14 +137,12 @@ export struct SearchSettingsSheet {
               } })
             }, (site: SiteInfo) => `${site.id}:${site.nickname}`)
           }.width('100%')
-        }.layoutWeight(1).align(Alignment.TopStart)
-      } else {
-        Blank()
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(355) }).align(Alignment.TopStart)
       }
       Button('保存设置').width('100%').height(44).backgroundColor(AppTheme.currentAccent).onClick(() => this.apply())
         .type(ButtonType.Normal)
         .borderRadius(AppTheme.radiusButton)
-    }.width('100%').height('100%').padding({ left: 20, right: 20, top: 12, bottom: SafeArea.bottomPadding + 12 })
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 20, right: 20, top: 12, bottom: SafeArea.bottomPadding + 12 })
     .backgroundColor(AppTheme.currentCardBackground)
   }
 }
@@ -224,7 +224,7 @@ export struct ResourceFilterSheet {
             }
           }, (group: string) => group)
         }.width('100%').alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).align(Alignment.TopStart)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(165) }).align(Alignment.TopStart)
       Row({ space: 12 }) {
         Button('重置').height(44).layoutWeight(1).backgroundColor(AppTheme.currentBackground).fontColor(AppTheme.currentTextSecondary)
           .onClick(() => this.apply(new ResourceFilter()))
@@ -235,7 +235,7 @@ export struct ResourceFilterSheet {
             .type(ButtonType.Normal)
             .borderRadius(AppTheme.radiusButton)
       }.width('100%')
-    }.width('100%').height('100%').padding({ left: 20, right: 20, top: 12, bottom: SafeArea.bottomPadding + 12 })
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 20, right: 20, top: 12, bottom: SafeArea.bottomPadding + 12 })
     .backgroundColor(AppTheme.currentCardBackground)
   }
 }

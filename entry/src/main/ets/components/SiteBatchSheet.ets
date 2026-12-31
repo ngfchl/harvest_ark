@@ -215,12 +215,12 @@ export struct SiteBatchSheet {
             }.width('100%').padding(6).borderRadius(10).backgroundColor(AppTheme.currentSurface)
           }
         }, (item: SiteInfo, index: number) => `${item.id}:${index}:${item.available}`)
-      }.width('100%').layoutWeight(1).enabled(!this.busy)
+      }.width('100%').constraintSize({ maxHeight: SafeArea.sheetBodyHeight(390) }).enabled(!this.busy)
       Button(this.sorting ? '保存排序' : '执行' + SITE_ACTIONS[this.action])
         .enabled(!this.busy && (this.sorting ? this.dirty : this.selected.length > 0))
         .backgroundColor(AppTheme.currentAccent).height(44).width('100%').onClick(() => this.execute())
         .type(ButtonType.Normal)
         .borderRadius(AppTheme.radiusButton)
-    }.width('100%').height('100%').padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
   }
 }

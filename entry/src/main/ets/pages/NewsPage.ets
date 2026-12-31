@@ -11,6 +11,7 @@ import { MediaSummary, uniqueMedia } from '../model/Media';
 import { DoubanItem, MediaItem } from '../model/Models';
 import { searchRows } from '../model/SearchModels';
 import { AppState } from '../state/AppState';
+import { ListSwipeAction } from '../components/ListInteractions';
 
 type DoubanParser = (row: Record<string, Object>) => DoubanItem;
 
@@ -243,10 +244,26 @@ export struct NewsPage {
   }
 
   @Builder
+  private posterSwipeStart(item: MediaSummary) {
+    ListSwipeAction('详情', false, false, () => {
+      this.selected = item;
+      this.showDetail = true;
+    })
+  }
+
+  @Builder
+  private posterSwipeEnd(item: MediaSummary) {
+    ListSwipeAction('搜资源', false, false, () => {
+      this.showDetail = false;
+      this.getUIContext().getRouter().pushUrl({ url: 'pages/SearchPage', params: { 'keyword': item.title } as Record<string, Object> });
+    })
+  }
+
+  @Builder
   private poster(item: MediaSummary) {
     Column({ space: 6 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        MediaPoster({ url: item.poster, w: 110, h: 160 })
+        MediaPoster({ url: item.poster, douban: item.source === '豆瓣', cookie: item.cookie, w: 110, h: 160 })
         if (item.rating) {
           Text(`★ ${item.rating}`).fontWeight(FontWeight.Bold).fontSize(11).fontColor(Color.White)
             .backgroundColor('#CC0F172A').borderRadius(6).padding({ left: 6, right: 6, top: 3, bottom: 3 })
@@ -294,7 +311,7 @@ export struct NewsPage {
           ForEach(shelf.items, (item: MediaSummary) => {
             ListItem() {
               this.poster(item)
-            }
+            }.swipeAction({ start: this.posterSwipeStart(item), end: this.posterSwipeEnd(item), edgeEffect: SwipeEdgeEffect.Spring })
           }, (item: MediaSummary, position: number) => `${item.id}:${position}`)
         }.listDirection(Axis.Horizontal).scrollBar(BarState.Off).padding({ left: 16, right: 16 })
         .height(210).width('100%')
@@ -388,7 +405,7 @@ export struct NewsPage {
       }.onRefreshing(() => this.load(this.currentTab)).layoutWeight(1).width('100%')
     }.width('100%').height('100%')
     .bindSheet(this.showDetail, this.mediaDetailSheet(), { radius: AppTheme.sheetRadius,
-      height: SheetSize.LARGE, showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => this.showDetail = false
+      height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => this.showDetail = false
     })
   }
 }

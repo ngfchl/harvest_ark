@@ -150,8 +150,13 @@ export class SearchTorrent {
     return item;
   }
 
+  get resourceKey(): string {
+    return JSON.stringify([this.siteId, this.tid || this.url || this.detailUrl || this.title]);
+  }
+
   siteFor(sites: SiteInfo[]): SiteInfo | undefined {
-    return sites.find(site => this.siteId !== '' && (String(site.id) === this.siteId || site.site === this.siteId));
+    return sites.find(site => this.siteId !== '' && (String(site.id) === this.siteId ||
+      [site.site, site.nickname, site.name].some(value => !!value && value.trim() === this.siteId)));
   }
 
   private buildFacets(): string[] {

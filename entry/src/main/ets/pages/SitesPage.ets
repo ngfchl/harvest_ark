@@ -20,6 +20,7 @@ import { SiteEditor } from '../components/SiteEditor';
 import { confirmAction, ActionLink, MoreIconButton } from '../components/PageControls';
 import { SafeArea } from '../common/SafeArea';
 import { SiteDetailSheet } from './SiteDetailPage';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 import { ScreenshotService, ScreenshotTarget } from '../common/Screenshot';
 
 /**
@@ -59,7 +60,7 @@ export struct SitesPage {
   static cachedSites: SiteInfo[] = [];
   static cacheSession: number = -1;
   private source: ListSource<SiteInfo> = new ListSource<SiteInfo>();
-  private scroller: Scroller = new Scroller();
+  private scroller: ListScroller = new ListScroller();
   private screenshotTarget: ScreenshotTarget = new ScreenshotTarget('harvest-sites-content', this.scroller);
   @State variant: number = 0;
   @StorageLink('privacyMode') @Watch('refilter') privacy: boolean = false;
@@ -230,6 +231,16 @@ export struct SitesPage {
       close: () => this.showFilter = false, apply: (value, reset) => this.applyFilter(value, reset) })
   }
 
+  @Builder
+  private siteSwipeStart(site: SiteInfo) {
+    ListSwipeAction('编辑', false, false, () => performSwipeAction(this.scroller, () => this.openEditSheet(site)))
+  }
+
+  @Builder
+  private siteSwipeEnd(site: SiteInfo) {
+    ListSwipeAction('刷新', false, false, () => performSwipeAction(this.scroller, () => this.refreshSite(site)))
+  }
+
   private openEditSheet(site: SiteInfo | null): void {
     this.actionsMenuVisible = false;
     this.editTarget = site;
@@ -298,7 +309,7 @@ export struct SitesPage {
               .backgroundColor(this.filter.active() ? AppTheme.currentAccent : AppTheme.accentLight)
               .onClick(() => this.showFilter = true)
               .bindSheet(this.showFilter, this.filterSheet(), { radius: AppTheme.sheetRadius,
-                height: SheetSize.LARGE, showClose: false, backgroundColor: AppTheme.currentCardBackground,
+                height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground,
                 onDisappear: () => this.showFilter = false
               })
               .type(ButtonType.Normal)
@@ -319,7 +330,7 @@ export struct SitesPage {
                 onDisappear: () => this.actionsMenuVisible = false
               })
               .bindSheet(this.tools, this.siteTools(), { radius: AppTheme.sheetRadius,
-                height: '68%', showClose: false, backgroundColor: AppTheme.currentCardBackground,
+                height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground,
                 onDisappear: () => this.tools = false
               })
                 .type(ButtonType.Normal)
@@ -345,13 +356,16 @@ export struct SitesPage {
               .onClick(() => this.loadConfigs(this.revision))
           }
           if (!this.filtered.length) {
-            EmptyView(this.sites.length ? '未找到匹配的站点' : '暂无站点，点击右上角「＋ 更多」添加')
+            ListRefresh({ refresh: () => this.load(false) }) {
+              EmptyView(this.sites.length ? '未找到匹配的站点' : '暂无站点，点击右上角「＋ 更多」添加')
+            }
           }
+          ListRefresh({ refresh: () => this.load(false) }) {
           List({ space: 10, scroller: this.scroller }) {
             LazyForEach(this.source, (site: SiteInfo) => {
               ListItem() {
                 this.siteCard(site)
-              }
+              }.swipeAction({ start: this.siteSwipeStart(site), end: this.siteSwipeEnd(site), edgeEffect: SwipeEdgeEffect.Spring })
             }, (site: SiteInfo) => `${site.id}-${this.source.version}-${site.available}`)
           }
           .id('harvest-sites-content')
@@ -360,20 +374,20 @@ export struct SitesPage {
           .padding({ left: 12, right: 12, top: 8, bottom: SafeArea.bottomPadding + 80 })
           .width('100%')
           .height('100%')
-          .layoutWeight(1)
           .bindSheet(this.menuVisible, this.siteMenuSheet(), { radius: AppTheme.sheetRadius,
-            height: '72%',
+            height: SheetSize.FIT_CONTENT, showClose: true,
             backgroundColor: AppTheme.currentCardBackground,
             dragBar: false,
             onDisappear: () => {
               this.menuVisible = false;
             }
           })
+          }
         }
         .width('100%')
         .height('100%')
         .bindSheet(this.showDetailSheet, this.detailSheetBuilder(), { radius: AppTheme.sheetRadius,
-          height: '88%',
+          height: SheetSize.FIT_CONTENT, showClose: true,
           dragBar: false,
           onDisappear: () => {
             this.showDetailSheet = false;
@@ -386,7 +400,7 @@ export struct SitesPage {
     .height('100%')
     .bindSheet(this.showEditSheet || this.generating || this.batch !== 0, this.editFormSheet(), { radius: AppTheme.sheetRadius,
       showClose: false,
-      height: SheetSize.LARGE,
+      height: SheetSize.FIT_CONTENT,
       dragBar: false,
       onDisappear: () => {
         this.showEditSheet = false;
@@ -465,7 +479,7 @@ export struct SitesPage {
         ActionLink({ label: '生成站点配置', action: () => { this.tools = false; this.generating = true; } })
         ImportTools({ siteConfigs: true, imported: () => this.loadConfigs(this.revision) })
       }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: SafeArea.bottomPadding + 12 })
-    }.width('100%').height('100%').align(Alignment.Top)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).align(Alignment.Top)
   }
 
   @Builder
@@ -649,7 +663,7 @@ export struct SitesPage {
           }.padding({ left: 16, right: 16 })
         }
       }.width('100%').padding({ bottom: SafeArea.bottomPadding + 16 })
-    }.width('100%').height('100%').align(Alignment.Top)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).align(Alignment.Top)
   }
 
   private browse(target: BrowseTarget): void {

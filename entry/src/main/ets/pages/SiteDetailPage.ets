@@ -1,3 +1,4 @@
+import { SafeArea } from '../common/SafeArea';
 import { promptAction } from '@kit.ArkUI';
 import { RetryPanel } from '../components/PageControls';
 import { Http } from '../common/Http';
@@ -274,11 +275,11 @@ export struct SiteDetailSheet {
           .width('100%')
         }
         .scrollBar(BarState.Auto)
-        .layoutWeight(1)
+        .constraintSize({ maxHeight: SafeArea.sheetBodyHeight(132) })
       }
     }
     .width('100%')
-    .height('100%')
+    .constraintSize({ maxHeight: SafeArea.sheetMaxHeight })
     .backgroundColor(AppTheme.currentBackground)
     .padding({ left: 12, right: 12, bottom: 12 })
   }

@@ -12,6 +12,7 @@ import { TimelineRow, TIMELINE_FIELDS, TIMELINE_INVITES, TIMELINE_OWNERS } from 
 import { ActionLink, PageBar, RetryPanel, TabStrip } from '../components/PageControls';
 import { FormHeader, FormSelect, FormSwitch } from '../components/FormControls';
 import { EmptyView, formatCompactBytes, LoadingView } from '../components/Widgets';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 type JsonMap = Record<string, Object>;
 
@@ -31,7 +32,7 @@ struct SiteTimelinePage {
   private source: ListSource<TimelineRow> = new ListSource<TimelineRow>();
   @State settings: boolean = false;
   @State selection: TimelineRow | null = null;
-  private scroller: Scroller = new Scroller();
+  private scroller: ListScroller = new ListScroller();
   @State privacy: boolean = false;
   private rows: TimelineRow[] = [];
   private revision: number = 0;
@@ -97,6 +98,23 @@ struct SiteTimelinePage {
       .catch(() => this.getUIContext().getPromptAction().showToast({ message: '显示选项保存失败' }));
   }
 
+  private openTimeline(row: TimelineRow): void {
+    if (row.urls.length === 1) this.open(row, row.urls[0]);
+    else this.selection = row;
+  }
+
+  @Builder
+  private timelineSwipeStart(row: TimelineRow) {
+    ListSwipeAction('打开', false, !row.urls.length,
+      () => performSwipeAction(this.scroller, () => this.openTimeline(row)))
+  }
+
+  @Builder
+  private timelineSwipeEnd(row: TimelineRow) {
+    ListSwipeAction('详情', false, false,
+      () => performSwipeAction(this.scroller, () => this.selection = row))
+  }
+
   private open(row: TimelineRow, address: string): void {
     this.selection = null;
     this.getUIContext().getRouter().pushUrl({ url: 'pages/SiteBrowserPage',
@@ -143,8 +161,8 @@ struct SiteTimelinePage {
             }, (field: string) => field)
           }
         }.width('100%')
-      }.layoutWeight(1).align(Alignment.Top)
-    }.height('100%').width('100%').padding({ left: 18, right: 18, top: 8, bottom: SafeArea.bottomPadding + 12 })
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(104) }).align(Alignment.Top)
+    }.constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).width('100%').padding({ left: 18, right: 18, top: 8, bottom: SafeArea.bottomPadding + 12 })
   }
 
   @Builder
@@ -199,18 +217,20 @@ struct SiteTimelinePage {
           ActionLink({ label: this.invite ? TIMELINE_INVITES[this.invite] : '设置', grow: true, action: () => this.settings = true }).layoutWeight(1).width('100%')
         }.width('100%').padding({ left: 14, right: 14, top: 10, bottom: 10 })
         if (this.count) {
+          ListRefresh({ refresh: () => this.load() }) {
           List({ space: 10, scroller: this.scroller }) {
             LazyForEach(this.source, (entry: TimelineRow) => {
-              ListItem() { this.item(entry) }
+              ListItem() { this.item(entry) }.swipeAction({ start: this.timelineSwipeStart(entry), end: this.timelineSwipeEnd(entry), edgeEffect: SwipeEdgeEffect.Spring })
             }, (row: TimelineRow, i: number) => `${this.source.version}:${i}:${row.site?.id ?? 0}`)
-          }.layoutWeight(1).width('100%').padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
+          }.height('100%').width('100%').padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
+          }
         } else {
-          EmptyView('没有符合条件的站点')
+          ListRefresh({ refresh: () => this.load() }) { EmptyView('没有符合条件的站点') }
         }
       }
     }.width('100%').height('100%').backgroundColor(AppTheme.currentBackground)
     .bindSheet(this.settings || this.selection !== null, this.options(), { radius: AppTheme.sheetRadius,
-      height: this.selection ? '45%' : '78%', showClose: false, backgroundColor: AppTheme.currentCardBackground,
+      height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground,
       onDisappear: () => { this.settings = false; this.selection = null; }
     })
   }

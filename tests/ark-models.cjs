@@ -6,7 +6,13 @@ const ts = require(path.join(sdk, '../tools/hvigor/hvigor/node_modules/typescrip
 const Module = require('node:module')
 const originalLoad = Module._load
 Module._load = function(request, parent, isMain) {
-  if (request === '@kit.ArkTS') return { url: { URL: { parseURL: (value, base) => new URL(value, base) } } }
+  if (request === '@kit.ArkTS') return {
+    url: { URL: { parseURL: (value, base) => new URL(value, base) } },
+    util: { TextDecoder: { create: encoding => {
+      const decoder = new TextDecoder(encoding)
+      return { decodeToString: (bytes, options) => decoder.decode(bytes, options) }
+    } } }
+  }
   return originalLoad.call(this, request, parent, isMain)
 }
 require.extensions['.ets'] = (module, file) => {

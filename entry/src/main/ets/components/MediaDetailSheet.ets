@@ -1,6 +1,7 @@
 import { FrameCallback } from '@kit.ArkUI';
 import { AppTheme } from '../common/AppTheme';
 import { Http } from '../common/Http';
+import { DoubanImageLoader } from '../common/DoubanImageLoader';
 import { SafeArea } from '../common/SafeArea';
 import { MediaDetails, MediaSummary } from '../model/Media';
 import { ActionLink } from './PageControls';
@@ -8,19 +9,43 @@ import { ActionLink } from './PageControls';
 @Component
 export struct MediaPoster {
   @Prop @Watch('reset') url: string = '';
+  @Prop @Watch('reset') cookie: string = '';
+  @Prop @Watch('reset') douban: boolean = false;
   @Prop w: number = 106;
   @Prop h: number = 156;
   @State failed: boolean = false;
+  @State pixel: PixelMap | null = null;
+  private serial: number = 0;
+
+  aboutToAppear(): void { this.reset(); }
+
+  aboutToDisappear(): void { this.serial++; }
 
   private reset(): void {
+    const serial = ++this.serial;
     this.failed = false;
+    this.pixel = null;
+    if (!this.douban || !this.url) return;
+    DoubanImageLoader.load(this.url, this.cookie).then(pixel => {
+      if (serial !== this.serial) return;
+      this.pixel = pixel;
+      this.failed = !pixel;
+    }).catch(() => {
+      if (serial === this.serial) this.failed = true;
+    });
   }
 
   build() {
     Stack() {
-      if (this.url && !this.failed) {
-        Image(this.url).width('100%').height('100%').objectFit(ImageFit.Cover)
-          .onError(() => this.failed = true)
+      if (this.url && !this.failed && (!this.douban || this.pixel)) {
+        if (this.douban && this.pixel) {
+          Image(this.pixel).width('100%').height('100%').objectFit(ImageFit.Cover)
+        } else {
+          Image(this.url).width('100%').height('100%').objectFit(ImageFit.Cover)
+            .onError(() => this.failed = true)
+        }
+      } else if (!this.failed && this.douban && this.url) {
+        LoadingProgress().width(Math.min(24, this.w / 3)).height(Math.min(24, this.w / 3))
       } else {
         Text(this.w < 60 ? '—' : '暂无图片').fontSize(12).fontColor(AppTheme.currentTextMuted)
       }
@@ -82,6 +107,11 @@ export struct MediaDetailSheet {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length) {
         this.failed = true;
       } else {
+        const cookie = String((raw as Record<string, Object>)['cookie'] ?? '');
+        if (cookie) {
+          this.current.cookie = cookie;
+          item.cookie = cookie;
+        }
         this.details = MediaDetails.fromJson(raw, item);
       }
     } catch {
@@ -136,7 +166,7 @@ export struct MediaDetailSheet {
       ForEach(items.slice(0, this.limit), (item: MediaSummary) => {
         Row({ space: 10 }) {
           if (item.poster) {
-            MediaPoster({ url: item.poster, w: 42, h: 60 })
+            MediaPoster({ url: item.poster, douban: item.source === '豆瓣', cookie: item.cookie, w: 42, h: 60 })
           }
           Column({ space: 4 }) {
             Text(item.title).fontSize(14).fontWeight(FontWeight.Medium).fontColor(AppTheme.currentTextPrimary)
@@ -167,7 +197,7 @@ export struct MediaDetailSheet {
       Scroll(this.scroller) {
         Column({ space: 12 }) {
           Row({ space: 16 }) {
-            MediaPoster({ url: this.details.poster || this.current.poster })
+            MediaPoster({ url: this.details.poster || this.current.poster, douban: this.current.source === '豆瓣', cookie: this.current.cookie })
             Column({ space: 8 }) {
               if (this.current.seriesTitle) {
                 Text(this.current.keyword).fontSize(13).fontColor(AppTheme.currentAccent)
@@ -220,7 +250,7 @@ export struct MediaDetailSheet {
             Text(this.current.kind === 'season' ? '暂无剧集信息' : '暂无分季信息').fontSize(14).fontColor(AppTheme.currentTextMuted)
           }
         }.width('100%').alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).width('100%').align(Alignment.TopStart)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(182) }).width('100%').align(Alignment.TopStart)
       Button(this.current.kind === 'person' ? '搜索人物与作品' :
         this.current.kind === 'season' ? '搜索本季资源' : this.current.kind === 'episode' ? '搜索本集资源' : '搜索资源')
         .width('100%').height(44).backgroundColor(AppTheme.currentAccent).onClick(() => {
@@ -229,7 +259,7 @@ export struct MediaDetailSheet {
         })
         .type(ButtonType.Normal)
         .borderRadius(AppTheme.radiusButton)
-    }.width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground)
     .padding({ left: 20, right: 20, top: 8, bottom: SafeArea.bottomPadding + 12 })
   }
 }

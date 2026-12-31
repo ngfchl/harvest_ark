@@ -9,6 +9,7 @@ import { SafeArea } from '../common/SafeArea';
 import { PushTorrentSheet } from '../components/PushTorrentSheet';
 import { ResourceFilterSheet, SearchChip, SearchSettingsSheet, SheetHeader } from '../components/SearchSheets';
 import { formatSize, LoadingView } from '../components/Widgets';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 import { DoubanItem, MediaItem, SiteInfo } from '../model/Models';
 import { SiteConfig } from '../model/SiteConfig';
 import { resolveResourceDetail } from '../model/ResourceLink';
@@ -48,14 +49,16 @@ struct SearchPage {
   @State ascending: boolean = false;
   @State panelVisible: boolean = false;
   @State panel: SearchPanel = SearchPanel.Settings;
-  private selected: SearchTorrent | null = null;
+  @State selecting: boolean = false;
+  @State selectedKeys: string[] = [];
+  private batch: SearchTorrent[] = [];
   private stream: HttpLineStream | null = null;
   private mediaSerial: number = 0;
   private resourceSerial: number = 0;
   private sitesSerial: number = 0;
   private disposed: boolean = false;
   private triedRestore: boolean = false;
-  private scroller: Scroller = new Scroller();
+  private scroller: ListScroller = new ListScroller();
 
   aboutToAppear(): void {
     const params = this.getUIContext().getRouter().getParams() as Record<string, Object> | undefined;
@@ -152,6 +155,7 @@ struct SearchPage {
       }
       if (!value.trim()) {
         this.stop();
+        this.endSelection();
         this.resourceQuery = '';
         this.results = [];
         this.sorted = [];
@@ -258,6 +262,7 @@ struct SearchPage {
 
   private async searchResources(keyword: string): Promise<void> {
     this.stop();
+    this.endSelection();
     const serial = this.resourceSerial;
     const stream = new HttpLineStream();
     this.stream = stream;
@@ -318,6 +323,10 @@ struct SearchPage {
   private updateResults(reset: boolean = true): void {
     this.sorted = this.filters.apply(this.results, this.sortField, this.ascending);
     if (reset) {
+      if (this.selectedKeys.length) {
+        const visible = new Set<string>(this.sorted.map(item => item.resourceKey));
+        this.selectedKeys = this.selectedKeys.filter(key => visible.has(key));
+      }
       this.limit = 50;
       if (this.resourceMode && this.sorted.length) {
         this.scroller.scrollEdge(Edge.Top);
@@ -329,6 +338,64 @@ struct SearchPage {
     this.ascending = this.sortField === field ? !this.ascending : defaultSortAscending(field);
     this.sortField = field;
     this.updateResults();
+  }
+
+  private endSelection(): void {
+    this.selecting = false;
+    this.selectedKeys = [];
+  }
+
+  private toggleSelection(item: SearchTorrent): void {
+    const key = item.resourceKey;
+    this.selectedKeys = this.selectedKeys.includes(key) ?
+      this.selectedKeys.filter(value => value !== key) : this.selectedKeys.concat([key]);
+  }
+
+  private openSearchMedia(item: MediaSummary): void {
+    if (item.kind === 'person') {
+      this.detail = item;
+      this.openPanel(SearchPanel.Media);
+    } else {
+      this.resourceMode = true;
+      this.submit(item.title);
+    }
+  }
+
+  private pushSingle(item: SearchTorrent): void {
+    this.batch = [item];
+    this.openPanel(SearchPanel.Push);
+  }
+
+  @Builder
+  private searchSwipeStart(item: SearchTorrent) {
+    ListSwipeAction('详情', false, false,
+      () => performSwipeAction(this.scroller, () => this.openDetail(item)))
+  }
+
+  @Builder
+  private searchSwipeEnd(item: SearchTorrent) {
+    ListSwipeAction(this.selecting ? '选择' : '推送', false, false,
+      () => performSwipeAction(this.scroller, () => this.selecting ? this.toggleSelection(item) : this.pushSingle(item)))
+  }
+
+  @Builder
+  private mediaSwipeStart(item: MediaSummary) {
+    ListSwipeAction('详情', false, false, () => performSwipeAction(this.scroller, () => {
+      this.detail = item;
+      this.openPanel(SearchPanel.Media);
+    }))
+  }
+
+  @Builder
+  private mediaSwipeEnd(item: MediaSummary) {
+    ListSwipeAction(item.kind === 'person' ? '查看' : '搜资源', false, false,
+      () => performSwipeAction(this.scroller, () => this.openSearchMedia(item)))
+  }
+
+  private openBatch(): void {
+    const keys = new Set<string>(this.selectedKeys);
+    this.batch = this.sorted.filter(item => keys.delete(item.resourceKey));
+    if (this.batch.length) this.openPanel(SearchPanel.Push);
   }
 
   private siteLabel(id: string, fallback: string = ''): string {
@@ -399,7 +466,12 @@ struct SearchPage {
         }
       })
     } else if (this.panel === SearchPanel.Push) {
-      PushTorrentSheet({ torrent: this.selected, siteId: this.selected?.siteFor(this.sites)?.site ?? '',
+      PushTorrentSheet({ resources: this.batch, sites: this.sites, confirmed: keys => {
+        if (!this.selecting) return;
+        const done = new Set<string>(keys);
+        this.selectedKeys = this.selectedKeys.filter(key => !done.has(key));
+        if (!this.selectedKeys.length) this.endSelection();
+      },
         close: () => this.panelVisible = false })
     } else {
       Column({ space: 12 }) {
@@ -410,8 +482,8 @@ struct SearchPage {
               Text(message).fontSize(14).fontColor(message.startsWith('失败 ·') ? AppTheme.danger : AppTheme.currentTextSecondary)
             }
           }, (message: string, index: number) => `${index}:${message}`)
-        }.layoutWeight(1).width('100%')
-      }.width('100%').height('100%').padding({ left: 20, right: 20, top: 12, bottom: SafeArea.bottomPadding + 12 })
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(106) }).width('100%')
+      }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 20, right: 20, top: 12, bottom: SafeArea.bottomPadding + 12 })
       .backgroundColor(AppTheme.currentCardBackground)
     }
   }
@@ -492,7 +564,7 @@ struct SearchPage {
   @Builder
   private mediaCard(item: MediaSummary) {
     Row({ space: 12 }) {
-      MediaPoster({ url: item.poster, w: 76, h: 112 })
+      MediaPoster({ url: item.poster, douban: item.source === '豆瓣', cookie: item.cookie, w: 76, h: 112 })
       Column({ space: 6 }) {
         Text(item.title).fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppTheme.currentTextPrimary)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -545,11 +617,12 @@ struct SearchPage {
       if (!this.tmdb.length && !this.douban.length && !this.mediaErrors.length) {
         Text('未找到相关影视').fontSize(14).fontColor(AppTheme.currentTextMuted).margin({ top: 48 })
       }
-      List({ space: 10 }) {
+      ListRefresh({ refresh: async (): Promise<void> => { this.searchMedia(this.mediaQuery); } }) {
+      List({ space: 10, scroller: this.scroller }) {
         ForEach(this.tmdb, (item: MediaSummary) => {
           ListItem() {
             this.mediaCard(item)
-          }
+          }.swipeAction({ start: this.mediaSwipeStart(item), end: this.mediaSwipeEnd(item), edgeEffect: SwipeEdgeEffect.Spring })
         }, (item: MediaSummary, index: number) => `tmdb:${this.mediaSerial}:${item.id}:${index}`)
         ForEach(this.douban, (item: MediaSummary) => {
           ListItem() {
@@ -557,6 +630,7 @@ struct SearchPage {
           }
         }, (item: MediaSummary, index: number) => `douban:${this.mediaSerial}:${item.id}:${index}`)
       }.layoutWeight(1).width('100%')
+      }
     }
   }
 
@@ -591,10 +665,15 @@ struct SearchPage {
         if (this.detailLink(item)) {
           SearchChip({ label: '详情', selected: false, action: () => this.openDetail(item) })
         }
-        SearchChip({ label: '推送', selected: true, action: () => {
-          this.selected = item;
-          this.openPanel(SearchPanel.Push);
-        } })
+        if (this.selecting) {
+          SearchChip({ label: this.selectedKeys.includes(item.resourceKey) ? '已选' : '选择',
+            selected: this.selectedKeys.includes(item.resourceKey), action: () => this.toggleSelection(item) })
+        } else {
+          SearchChip({ label: '推送', selected: true, action: () => {
+            this.batch = [item];
+            this.openPanel(SearchPanel.Push);
+          } })
+        }
       }.width('100%')
     }.width('100%').alignItems(HorizontalAlign.Start).padding(14).borderRadius(14).backgroundColor(AppTheme.currentCardBackground)
     .gesture(LongPressGesture().onAction(() => this.openDetail(item)))
@@ -615,6 +694,12 @@ struct SearchPage {
       if (this.searching) {
         SearchChip({ label: '停止', selected: false, action: () => this.stop() })
       }
+      if (this.sorted.length || this.selecting) {
+        SearchChip({ label: this.selecting ? '取消多选' : '多选', selected: this.selecting, action: () => {
+          if (this.selecting) this.endSelection();
+          else this.selecting = true;
+        } })
+      }
     }.width('100%')
     if (this.error) {
       Text(`${this.error} · 点击重试`).fontSize(13).fontColor(AppTheme.danger).onClick(() => this.submit(this.resourceQuery))
@@ -631,6 +716,17 @@ struct SearchPage {
         SearchChip({ label: this.filters.count ? `筛选 ${this.filters.count}` : '筛选', selected: !!this.filters.count, action: () => this.openPanel(SearchPanel.Filters) })
       }.width('100%')
     }
+    if (this.selecting) {
+      Row({ space: 8 }) {
+        SearchChip({ label: '全选结果', action: () => {
+          this.selectedKeys = Array.from(new Set<string>(this.sorted.map(item => item.resourceKey)));
+        } })
+        SearchChip({ label: '清空', action: () => this.selectedKeys = [] })
+        Blank()
+        SearchChip({ label: '推送 ' + this.selectedKeys.length + ' 条', selected: true,
+          disabled: !this.selectedKeys.length, action: () => this.openBatch() })
+      }.width('100%')
+    }
     if (!this.sorted.length && !this.searching && !this.error) {
       Text(this.filters.count ? '没有符合筛选条件的资源' : '未找到相关资源').fontColor(AppTheme.currentTextMuted)
         .fontSize(14).margin({ top: 44 })
@@ -641,17 +737,19 @@ struct SearchPage {
         } })
       }
     }
+    ListRefresh({ refresh: async (): Promise<void> => { this.submit(this.resourceQuery); } }) {
     List({ space: 10, scroller: this.scroller }) {
       ForEach(this.sorted.slice(0, this.limit), (item: SearchTorrent) => {
         ListItem() {
           this.torrentCard(item)
-        }
+        }.swipeAction({ start: this.searchSwipeStart(item), end: this.searchSwipeEnd(item), edgeEffect: SwipeEdgeEffect.Spring })
       }, (item: SearchTorrent, index: number) => `${this.resourceSerial}:${item.siteId}:${item.tid}:${item.title}:${index}`)
     }.width('100%').layoutWeight(1).onReachEnd(() => {
       if (this.limit < this.sorted.length) {
         this.limit += 50;
       }
     })
+    }
   }
 
   build() {
@@ -673,7 +771,7 @@ struct SearchPage {
     }.width('100%').height('100%').backgroundColor(AppTheme.currentBackground)
     .padding({ top: SafeArea.topPadding, left: 16, right: 16, bottom: SafeArea.bottomPadding + 8 })
     .bindSheet(this.panelVisible, this.sheet(), { radius: AppTheme.sheetRadius,
-      height: SheetSize.LARGE, showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => this.panelVisible = false
+      height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => this.panelVisible = false
     })
   }
 }

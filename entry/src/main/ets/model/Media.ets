@@ -44,6 +44,7 @@ export function uniqueMedia(items: MediaSummary[]): MediaSummary[] {
 }
 
 export class MediaSummary {
+  cookie: string = '';
   id: string = '';
   source: string = '';
   kind: string = '';
@@ -83,6 +84,7 @@ export class MediaSummary {
     media.kind = item.kind;
     media.title = item.title;
     media.poster = ImageProxy.doubanImageUrl(item.poster);
+    media.cookie = item.cookie;
     media.date = item.year;
     media.rating = Number(item.rating) > 0 ? item.rating : '';
     media.overview = item.subtitle;
@@ -150,6 +152,7 @@ function people(row: JsonMap, source: string): MediaSummary[] {
         text(person, ['uri', 'url']).match(/(?:celebrity|person)\/(\d+)/)?.[1] || '';
       if (item.id === '0') item.id = '';
       item.poster = source === '豆瓣' ? doubanPoster(person) : ImageProxy.tmdbImageUrl(text(person, ['profile_path']));
+      item.cookie = text(person, ['cookie']);
       item.department = text(person, ['known_for_department', 'department']);
       item.overview = text(person, ['character', 'job', 'role']) || item.department;
       result.push(item);

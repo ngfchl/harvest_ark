@@ -128,9 +128,9 @@ export struct CategorySheet {
               }.width('100%').padding({ top: 6, bottom: 6 })
             }
           }, (item: DownloadCategory) => JSON.stringify([this.tab, item.name, item.path]))
-        }.layoutWeight(1)
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(425) })
       }
-    }.width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground)
     .padding({ left: 18, right: 18, top: 8, bottom: SafeArea.bottomPadding + 12 }).enabled(!this.busy)
   }
 }

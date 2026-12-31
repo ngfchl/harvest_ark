@@ -77,7 +77,7 @@ export struct SiteFilterSheet {
           FormSelect({ label: '邮箱', values: this.emails, selectedIndex: Math.max(0, this.emails.indexOf(this.draft.email)),
             change: i => this.draft.email = i ? this.emails[i] : '' })
         }.width('100%').alignItems(HorizontalAlign.Start).padding({ bottom: 8 })
-      }.layoutWeight(1).width('100%').align(Alignment.Top)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(158) }).width('100%').align(Alignment.Top)
       Row({ space: 12 }) {
         Button('重置').height(44).layoutWeight(1).fontColor(AppTheme.currentAccent).backgroundColor(AppTheme.accentLight)
           .onClick(() => { this.draft = new SiteFilter(); this.reset = true; })
@@ -88,6 +88,6 @@ export struct SiteFilterSheet {
             .type(ButtonType.Normal)
             .borderRadius(AppTheme.radiusButton)
       }.width('100%')
-    }.width('100%').height('100%').padding({ left: 18, right: 18, top: 8, bottom: SafeArea.bottomPadding + 12 })
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 18, right: 18, top: 8, bottom: SafeArea.bottomPadding + 12 })
   }
 }

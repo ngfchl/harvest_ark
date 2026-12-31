@@ -144,9 +144,9 @@ export struct SiteTemplateSheet {
               .type(ButtonType.Normal)
               .borderRadius(AppTheme.radiusButton)
           }.width('100%')
-        }.layoutWeight(1).width('100%').align(Alignment.Top)
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(238) }).width('100%').align(Alignment.Top)
       } else if (this.tab === 1) {
-        TextArea({ text: this.code }).width('100%').layoutWeight(1).fontFamily('monospace').fontSize(13)
+        TextArea({ text: this.code }).width('100%').constraintSize({ maxHeight: SafeArea.sheetBodyHeight(238) }).fontFamily('monospace').fontSize(13)
           .backgroundColor(AppTheme.currentSurface).fontColor(AppTheme.currentTextPrimary)
           .onChange(v => { this.code = v; this.edited(); })
         Button('校验并预览').width('100%').height(44).backgroundColor(AppTheme.currentAccent).onClick(() => this.select(2))
@@ -156,14 +156,14 @@ export struct SiteTemplateSheet {
         Scroll() {
           Text(this.code).fontFamily('monospace').fontSize(13).fontColor(AppTheme.currentTextPrimary)
             .copyOption(CopyOptions.InApp).width('100%').wordBreak(WordBreak.BREAK_ALL)
-        }.width('100%').layoutWeight(1).align(Alignment.Top)
+        }.width('100%').constraintSize({ maxHeight: SafeArea.sheetBodyHeight(238) }).align(Alignment.Top)
         FormSwitch({ label: '覆盖服务器同名文件', checked: this.overwrite, change: v => this.overwrite = v })
         Row({ space: 12 }) {
           ActionLink({ label: '导出文件', grow: true, action: () => this.save(false) }).layoutWeight(1).width('100%')
           ActionLink({ label: '保存到服务器', danger: this.overwrite, grow: true, action: () => this.save(true) }).layoutWeight(1).width('100%')
         }
       }
-    }.width('100%').height('100%').padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
     .backgroundColor(AppTheme.currentCardBackground).enabled(!this.busy)
   }
 }

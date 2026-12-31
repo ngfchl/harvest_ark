@@ -333,9 +333,9 @@ export class AppState {
           'server': server, 'username': username, 'loggedIn': true
         } as Record<string, Object>);
         AppStorage.setOrCreate('credentialWarning', '');
-      } catch {
+      } catch (error) {
         AppStorage.setOrCreate('credentialWarning', '系统凭据库不可用，下次启动需重新登录');
-        Logger.warn('安全凭据保存失败');
+        Logger.warn('安全凭据保存失败 ' + String(error));
       }
     });
   }
@@ -349,9 +349,10 @@ export class AppState {
     entry.alias = existing?.alias || SecureStorage.newHistoryAlias();
     try {
       await SecureStorage.write(entry.alias, password);
-    } catch {
+    } catch (error) {
       entry.alias = '';
       AppStorage.setOrCreate('credentialWarning', '历史账号需要手动输入密码');
+      Logger.warn('历史密码保存失败 ' + String(error));
     }
     const updated = [entry].concat(this.loginHistory.filter(item => item !== existing));
     this.loginHistory = updated.slice(0, 20);
@@ -367,7 +368,7 @@ export class AppState {
   }
 
   async historyPassword(entry: LoginHistoryEntry): Promise<string> {
-    if (!entry.alias || !this.loginHistory.includes(entry)) return '';
+    if (!entry.alias) return '';
     return SecureStorage.read(entry.alias);
   }
 

@@ -1,4 +1,5 @@
 import { ModelsSafe } from './Models';
+import { redactLog } from './Redaction';
 
 type JsonMap = Record<string, Object>;
 
@@ -38,16 +39,74 @@ export function rssValues(raw?: Object): string[] {
   return Array.from(new Set<string>(parts.map(item => String(item ?? '').trim()).filter(item => !!item)));
 }
 
+export function rssEditText(raw?: Object): string {
+  const terms = rssValues(raw);
+  // 含逗号的单个条件不能在下次保存时拆成多项。
+  return terms.some(term => /[,，\n]/.test(term) || term.startsWith('[')) ? JSON.stringify(terms) : terms.join(', ');
+}
+
+function camelKey(key: string): string {
+  return key.replace(/_[a-z]/g, (part: string) => part[1].toUpperCase());
+}
+
+function rssRows(raw: Object, allowSingle: boolean, depth: number = 0): JsonMap[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return (raw as JsonMap[]).filter(row => !!row && typeof row === 'object' && !Array.isArray(row));
+  }
+  if (typeof raw === 'object' && depth < 4) {
+    const row = raw as JsonMap;
+    if (!Object.keys(row).length) return [];
+    for (const key of ['items', 'results', 'rows', 'list', 'records', 'data']) {
+      if (row[key] !== undefined) return rssRows(row[key], allowSingle, depth + 1);
+    }
+    if (allowSingle) return [row];
+  }
+  throw new Error('订阅列表格式异常');
+}
+
+export const RSS_STATES: string[] = ['全部', '已推送', '未推送', '失败', '已跳过'];
+
+export class RssOutcome {
+  pushed: boolean = false;
+  failed: boolean = false;
+  skipped: boolean = false;
+  message: string = '';
+
+  get state(): number {
+    return this.failed ? 3 : this.skipped ? 4 : this.pushed ? 1 : 2;
+  }
+
+  get statusLabel(): string { return RSS_STATES[this.state]; }
+
+  protected readStatus(row: JsonMap): void {
+    const status = ModelsSafe.str(row, ['status', 'state']).trim().toLowerCase();
+    const error = row['error'] ? String(row['error']).trim() : '';
+    const text = error || ModelsSafe.str(row, ['message']) || ModelsSafe.str(row, ['summary', 'reason']);
+    const title = String(row['title'] ?? '');
+    const detail = title && text.startsWith(title) ? text.substring(title.length) : text;
+    this.message = redactLog(text);
+    this.pushed = ModelsSafe.bool(row, ['pushed', 'is_pushed', 'isPushed']) || ['pushed', '已推送'].includes(status);
+    this.skipped = ModelsSafe.bool(row, ['skipped']) || ['skipped', 'skip', '已跳过'].includes(status) ||
+      /跳过|已推送过|已禁用|重复推送|\bskipped\b/i.test(detail);
+    this.failed = ModelsSafe.bool(row, ['failed']) || ['failed', 'error', '失败'].includes(status) ||
+      (rssValue(row, ['success']) !== undefined && !ModelsSafe.bool(row, ['success'])) || !!error ||
+      /失败|错误|不可用|未配置|正在执行中|不存在|超时|断线|拒绝|连接异常|timeout|timed out|refused|error|failed|offline/i.test(detail);
+  }
+}
+
 const RSS_KNOWN_FIELDS: string[] = [
   'id', 'name', 'enabled', 'available', 'rss', 'url', 'sort', 'priority', 'site_id', 'category',
   'start_download', 'start', 'min_size_mb', 'max_size_mb', 'min_size', 'max_size', 'downloader_id',
   'downloader_category', 'downloader_save_path', 'rss_feed_ids', 'rss_list', 'keyword', 'excludes', 'exclude',
   'season', 'publish_year', 'douban_id', 'douban', 'imdb_id', 'imdb', 'tmdb_id', 'tmdb', 'plan_id',
   'feed_name', 'subscription_name', 'title', 'message', 'summary', 'pushed', 'published_at', 'created_at',
-  'size', 'link', 'subscription_id', 'feed_id', 'torrent_url', 'updated_at'
+  'size', 'link', 'subscription_id', 'feed_id', 'torrent_url', 'updated_at', 'magnet', 'is_pushed',
+  'skipped', 'failed', 'success', 'error'
 ].concat(PLAN_FILTERS);
+const KNOWN_KEYS: Set<string> = new Set(RSS_KNOWN_FIELDS.concat(RSS_KNOWN_FIELDS.map(camelKey)));
 
-export class RssEntry {
+export class RssEntry extends RssOutcome {
   id: number = 0;
   name: string = '';
   enabled: boolean = true;
@@ -76,10 +135,6 @@ export class RssEntry {
   feedName: string = '';
   subscriptionName: string = '';
   title: string = '';
-  message: string = '';
-  pushed: boolean = false;
-  failed: boolean = false;
-  skipped: boolean = false;
   time: string = '';
   size: number = 0;
   link: string = '';
@@ -95,52 +150,47 @@ export class RssEntry {
     item.sort = String(rssValue(row, ['sort', 'priority']) ?? 1);
     item.siteId = ModelsSafe.number(row, ['site_id', 'siteId']);
     item.category = String(row['category'] ?? '');
-    item.start = ModelsSafe.bool({ 'start': rssValue(row, ['start_download', 'start']) ?? true }, ['start']);
+    item.start = ModelsSafe.bool({ 'start': rssValue(row, ['start_download', 'startDownload', 'start']) ?? true }, ['start']);
     const minSize = rssValue(row, ['min_size_mb', 'minSizeMb']);
     const maxSize = rssValue(row, ['max_size_mb', 'maxSizeMb']);
-    item.minSize = String(minSize ?? Number(row['min_size'] ?? 1) * 1024);
-    item.maxSize = String(maxSize ?? Number(row['max_size'] ?? 20) * 1024);
+    item.minSize = String(minSize ?? Number(rssValue(row, ['min_size', 'minSize']) ?? 1) * 1024);
+    item.maxSize = String(maxSize ?? Number(rssValue(row, ['max_size', 'maxSize']) ?? 20) * 1024);
     for (const key of PLAN_FILTERS) {
-      const snake = key.replace(/[A-Z]/g, (letter: string) => '_' + letter.toLowerCase());
-      item.filters[key] = rssValues(rssValue(row, [key, snake])).join(', ');
+      const aliases = key === 'excludes' ? [key, 'exclude'] : [key, camelKey(key)];
+      item.filters[key] = rssEditText(rssValue(row, aliases));
     }
     item.downloaderId = ModelsSafe.number(row, ['downloader_id', 'downloaderId']);
     item.downloadCategory = String(rssValue(row, ['downloader_category', 'downloaderCategory']) ?? '');
     item.savePath = String(rssValue(row, ['downloader_save_path', 'downloaderSavePath']) ?? '');
-    item.feedIds = rssValues(rssValue(row, ['rss_feed_ids', 'rssFeedIds', 'rss_list'])).map(value => Number(value))
+    item.feedIds = rssValues(rssValue(row, ['rss_feed_ids', 'rssFeedIds', 'rss_list', 'rssList'])).map(value => Number(value))
       .filter(value => Number.isInteger(value) && value > 0);
     item.keyword = String(row['keyword'] ?? '');
-    item.excludes = rssValues(rssValue(row, ['excludes', 'exclude'])).join(', ');
+    item.excludes = rssEditText(rssValue(row, ['excludes', 'exclude']));
     item.season = String(row['season'] ?? '');
-    item.years = rssValues(rssValue(row, ['publish_year', 'publishYear'])).join(', ');
-    item.douban = ModelsSafe.str(row, ['douban_id', 'douban']);
-    item.imdb = ModelsSafe.str(row, ['imdb_id', 'imdb']);
-    item.tmdb = ModelsSafe.str(row, ['tmdb_id', 'tmdb']);
+    item.years = rssEditText(rssValue(row, ['publish_year', 'publishYear']));
+    item.douban = ModelsSafe.str(row, ['douban_id', 'doubanId', 'douban']);
+    item.imdb = ModelsSafe.str(row, ['imdb_id', 'imdbId', 'imdb']);
+    item.tmdb = ModelsSafe.str(row, ['tmdb_id', 'tmdbId', 'tmdb']);
     item.planId = ModelsSafe.number(row, ['plan_id', 'planId']);
     item.feedId = ModelsSafe.number(row, ['feed_id', 'feedId']);
     item.subscriptionId = ModelsSafe.number(row, ['subscription_id', 'subscriptionId']);
     item.feedName = String(rssValue(row, ['feed_name', 'feedName']) ?? '');
     item.subscriptionName = String(rssValue(row, ['subscription_name', 'subscriptionName']) ?? '');
     item.title = String(row['title'] ?? '');
-    item.message = ModelsSafe.str(row, ['message', 'summary', 'error']);
-    item.pushed = ModelsSafe.bool(row, ['pushed']);
-    item.skipped = ModelsSafe.bool(row, ['skipped']) || /跳过重复|已推送过/.test(item.message);
-    item.failed = ModelsSafe.bool(row, ['failed']) || row['success'] === false ||
-      (!!row['error'] || /失败|错误|不可用|未配置|正在执行中/.test(item.message));
-    item.time = ModelsSafe.str(row, ['published_at', 'publishedAt', 'created_at', 'createdAt']);
+    item.readStatus(row);
+    item.time = ModelsSafe.str(row, ['published_at', 'publishedAt']) || ModelsSafe.str(row, ['created_at', 'createdAt']) ||
+      ModelsSafe.str(row, ['updated_at', 'updatedAt', 'time', 'date']);
     item.size = ModelsSafe.number(row, ['size']);
     item.link = String(row['link'] ?? '');
-    item.torrentUrl = ModelsSafe.str(row, ['torrent_url', 'torrentUrl']);
+    item.torrentUrl = ModelsSafe.str(row, ['torrent_url', 'torrentUrl', 'magnet']);
     for (const key of Object.keys(row)) {
-      if (!RSS_KNOWN_FIELDS.includes(key)) item.extra[key] = row[key];
+      if (!KNOWN_KEYS.has(key)) item.extra[key] = row[key];
     }
     return item;
   }
 
   static list(raw: Object): RssEntry[] {
-    if (!raw) return [];
-    if (!Array.isArray(raw)) throw new Error('订阅列表格式异常');
-    return (raw as JsonMap[]).filter(value => !!value && typeof value === 'object').map(RssEntry.parse);
+    return rssRows(raw, false).map(RssEntry.parse);
   }
 
   validate(kind: RssKind): string {
@@ -198,43 +248,31 @@ export class RssEntry {
   copy(kind: RssKind): RssEntry {
     const item = RssEntry.parse(this.payload(kind));
     item.id = this.id;
-    item.extra = this.extra;
     return item;
   }
 }
 
-export class RssRunResult {
+export class RssRunResult extends RssOutcome {
   subscriptionId: number = 0;
   name: string = '';
-  pushed: boolean = false;
-  failed: boolean = false;
-  skipped: boolean = false;
-  message: string = '';
   title: string = '';
   torrentUrl: string = '';
 
   static parse(row: JsonMap): RssRunResult {
     const item = new RssRunResult();
     item.subscriptionId = ModelsSafe.number(row, ['subscription_id', 'subscriptionId']);
-    item.name = String(row['name'] ?? '');
-    item.pushed = ModelsSafe.bool(row, ['pushed']);
-    item.message = ModelsSafe.str(row, ['message', 'error', 'summary']);
+    item.name = ModelsSafe.str(row, ['name', 'subscription_name', 'subscriptionName']);
     item.title = String(row['title'] ?? '');
-    item.torrentUrl = ModelsSafe.str(row, ['torrent_url', 'torrentUrl']);
-    item.skipped = ModelsSafe.bool(row, ['skipped']) || /跳过重复|已推送过/.test(item.message);
-    item.failed = ModelsSafe.bool(row, ['failed']) || row['success'] === false ||
-      (!!row['error'] || /失败|错误|不可用|未配置|正在执行中/.test(item.message));
+    item.torrentUrl = ModelsSafe.str(row, ['torrent_url', 'torrentUrl', 'magnet']);
+    item.readStatus(row);
+    // RunAll 可能只提供 pushErr.Error()，没有 failed 字段。无匹配和停用有单独的提示。
+    if (!item.pushed && !item.skipped && item.message &&
+      !/无匹配|没有获取到匹配|未匹配|没有匹配|暂无|未推送|no match|pending/i.test(item.message)) item.failed = true;
     return item;
   }
 
   static list(raw: Object): RssRunResult[] {
-    if (!raw) return [];
-    if (Array.isArray(raw)) {
-      const rows = raw as Object[];
-      return rows.filter((row: Object) => !!row && typeof row === 'object')
-        .map((row: Object) => RssRunResult.parse(row as JsonMap));
-    }
-    return typeof raw === 'object' ? [RssRunResult.parse(raw as JsonMap)] : [];
+    return rssRows(raw, true).map(RssRunResult.parse);
   }
 }
 

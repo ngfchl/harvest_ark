@@ -6,7 +6,7 @@ import { RssService } from '../common/RssService';
 import { Downloader, SiteInfo } from '../model/Models';
 import { searchRows } from '../model/SearchModels';
 import { DownloadCategory } from '../model/TorrentPush';
-import { PLAN_FILTERS, RSS_LABELS, RssEntry, RssKind, rssValues, TAG_LABELS } from '../model/Rss';
+import { PLAN_FILTERS, RSS_LABELS, RssEntry, RssKind, rssEditText, rssValues, TAG_LABELS } from '../model/Rss';
 import { FormField, FormHeader, FormSelect, FormSwitch } from './FormControls';
 import { ActionLink, RetryPanel } from './PageControls';
 
@@ -29,6 +29,7 @@ export struct RssEditor {
   @State saving: boolean = false;
   private tagKeys: string[] = Object.keys(TAG_LABELS).filter(key => key !== 'excludes');
   private sequence: number = 0;
+  private revision: number = 0;
 
   aboutToAppear(): void {
     this.draft = this.initial.copy(this.kind);
@@ -37,32 +38,37 @@ export struct RssEditor {
   }
 
   aboutToDisappear(): void {
+    this.revision++;
     this.sequence++;
   }
 
   private async load(): Promise<void> {
+    const revision = ++this.revision;
     this.loading = true;
     this.loadError = '';
     try {
       if (this.kind === RssKind.Feed) {
         const raw = await Http.get<Object>(API.MYSITE_LIST, { 'cached': 'true' });
-        this.sites = searchRows(raw).map(SiteInfo.fromJson);
+        if (this.revision === revision) this.sites = searchRows(raw).map(SiteInfo.fromJson);
       } else if (this.kind === RssKind.Subscription) {
-        this.plans = await RssService.list(RssKind.Plan);
+        const plans = await RssService.list(RssKind.Plan);
+        if (this.revision === revision) this.plans = plans;
       } else if (this.kind === RssKind.Plan) {
         await Promise.all([
-          RssService.list(RssKind.Tag).then(list => { this.tags = list.filter(tag => tag.enabled); }),
-          RssService.list(RssKind.Feed).then(list => { this.feeds = list; }),
+          RssService.list(RssKind.Tag).then(list => {
+            if (this.revision === revision) this.tags = list.filter(tag => tag.enabled);
+          }),
+          RssService.list(RssKind.Feed).then(list => { if (this.revision === revision) this.feeds = list; }),
           Http.get<Object>(API.DOWNLOADER_LIST).then(raw => {
-            this.downloaders = searchRows(raw).map(Downloader.fromJson);
+            if (this.revision === revision) this.downloaders = searchRows(raw).map(Downloader.fromJson);
           })
         ]);
-        this.loadCategories();
+        if (this.revision === revision) this.loadCategories();
       }
     } catch (e) {
-      this.loadError = e instanceof HttpError ? e.detail : '关联数据加载失败';
+      if (this.revision === revision) this.loadError = e instanceof HttpError ? e.detail : '关联数据加载失败';
     } finally {
-      this.loading = false;
+      if (this.revision === revision) this.loading = false;
     }
   }
 
@@ -81,15 +87,22 @@ export struct RssEditor {
   private async submit(): Promise<void> {
     if (this.saving) return;
     this.error = this.draft.validate(this.kind);
+    if (!this.error && this.kind === RssKind.Plan && !this.downloaders.some(d => Number(d.id) === this.draft.downloaderId)) {
+      this.error = '关联下载器已不可用，请重新选择';
+    }
+    if (!this.error && this.kind === RssKind.Subscription && !this.plans.some(plan => plan.id === this.draft.planId)) {
+      this.error = '关联方案已不可用，请重新选择';
+    }
     if (this.error) return;
+    const revision = this.revision;
     this.saving = true;
     try {
       await RssService.save(this.kind, this.draft);
-      this.saved();
+      if (revision === this.revision) this.saved();
     } catch (e) {
-      this.error = e instanceof HttpError ? e.detail : '保存失败，请稍后重试';
+      if (revision === this.revision) this.error = e instanceof HttpError ? e.detail : '保存失败，请稍后重试';
     } finally {
-      this.saving = false;
+      if (revision === this.revision) this.saving = false;
     }
   }
 
@@ -102,7 +115,7 @@ export struct RssEditor {
   private toggleTag(key: string, value: string): void {
     const current = rssValues(this.draft.filters[key]);
     const next = current.includes(value) ? current.filter(v => v !== value) : current.concat(value);
-    this.updateFilter(key, next.join(', '));
+    this.updateFilter(key, rssEditText(next));
   }
 
   @Builder
@@ -210,7 +223,7 @@ export struct RssEditor {
               this.planFields()
             }
           }.width('100%').alignItems(HorizontalAlign.Start).padding({ bottom: 16 })
-        }.layoutWeight(1).align(Alignment.Top)
+        }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(228) }).align(Alignment.Top)
         if (this.error) {
           Text(this.error).fontSize(13).fontColor(AppTheme.danger)
         }
@@ -220,6 +233,6 @@ export struct RssEditor {
           .borderRadius(AppTheme.radiusButton)
       }
     }.padding({ left: 20, right: 20, top: 8, bottom: SafeArea.bottomPadding + 12 })
-    .width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground).enabled(!this.saving)
+    .width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground).enabled(!this.saving)
   }
 }

@@ -39,4 +39,15 @@ export class RssService {
     const raw = await Http.post<Object>(API.SUB_RSS + '/run' + (id > 0 ? `/${id}` : ''));
     return RssRunResult.list(raw);
   }
+
+  static async pushHistory(id: number): Promise<RssRunResult> {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('缺少订阅历史编号');
+    const raw = await Http.put<Object>(RssService.path(RssKind.History, id) + '/push');
+    const result = RssRunResult.list(raw);
+    if (result.length === 1) return result[0];
+    const unknown = new RssRunResult();
+    unknown.failed = true;
+    unknown.message = '未确认推送，请核对历史记录';
+    return unknown;
+  }
 }

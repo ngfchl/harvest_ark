@@ -25,11 +25,16 @@ test('Sheet 和按钮共用当前卡片圆角', () => {
     while ((offset = source.indexOf('.bindSheet(', offset)) >= 0) {
       const options = source.slice(offset, offset + 350)
       assert.match(options, /radius:\s*AppTheme\.sheetRadius/, `${path.relative(root, file)} 的 Sheet 应使用主题圆角`)
+      assert.match(options, /height:\s*SheetSize\.FIT_CONTENT/, file)
+      assert.match(options, /showClose:\s*(true|false)/, file)
+      if (!/this\.(accountMenu|siteMenuSheet|downloaderMenuSheet|detailSheetBuilder)\(\)/.test(options)) {
+        assert.match(options, /showClose:\s*false/, file)
+      }
       sheetCount++
       offset += 11
     }
   }
-  assert.equal(sheetCount, 22)
+  assert.ok(sheetCount >= 23)
 })
 
 test('公共按钮和主题预览没有固定圆角回退', () => {

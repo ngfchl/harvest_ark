@@ -282,14 +282,14 @@ export struct ThemeSheet {
             surface: this.palette().surface, themeBorder: this.palette().border,
             change: i => this.spacing = this.spaces[i] })
         }.width('100%').alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).align(Alignment.Top)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(185) }).align(Alignment.Top)
       Row({ space: 12 }) {
         Button('恢复默认').height(44).layoutWeight(1).fontColor(this.palette().foreground)
           .backgroundColor(this.palette().surface).borderRadius(this.radius).onClick(() => this.resetDefaults())
         Button('应用主题').layoutWeight(1).fontColor(readableThemeText(this.accent))
           .backgroundColor(this.accent).borderRadius(this.radius).onClick(() => this.save())
       }.width('100%')
-    }.width('100%').height('100%').backgroundColor(this.palette().card)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(this.palette().card)
     .padding({ left: 20, right: 20, top: 8, bottom: SafeArea.bottomPadding + 12 })
   }
 }

@@ -87,17 +87,18 @@ export struct ActionLink {
   @Prop danger: boolean = false;
   @Prop selected: boolean = false;
   @Prop inline: boolean = false;
+  @Prop compact: boolean = false;
   @Prop grow: boolean = false;
   @Prop disabled: boolean = false;
   action: () => void = () => {};
 
   build() {
     Button(this.label)
-      .height(36)
-      .responseRegion(AppTheme.touchRegion(36))
-      .fontSize(13)
+      .height(this.compact ? 28 : 36)
+      .responseRegion(AppTheme.touchRegion(this.compact ? 28 : 36))
+      .fontSize(this.compact ? 11 : 13)
       .width(this.inline ? 'auto' : '100%')
-      .padding({ left: 12, right: 12 })
+      .padding(this.compact ? { left: 8, right: 8 } : { left: 12, right: 12 })
       .fontColor(this.danger ? AppTheme.danger : (this.selected ? AppTheme.onAccent : AppTheme.currentAccent))
       .backgroundColor(this.danger ? AppTheme.dangerLight : (this.selected ? AppTheme.currentAccent : AppTheme.accentLight))
       .enabled(!this.disabled)

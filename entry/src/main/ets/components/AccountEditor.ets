@@ -121,6 +121,6 @@ export struct AccountEditor {
           .borderRadius(AppTheme.radiusButton)
       }.width('100%').enabled(!this.saving)
       .padding({ top: 8, left: 20, right: 20, bottom: SafeArea.bottomPadding + 16 })
-    }.width('100%').height('100%').align(Alignment.Top)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).align(Alignment.Top)
   }
 }

@@ -60,6 +60,7 @@ export struct ShellPage {
   @State themeRadius: number = AppTheme.radiusCard;
   @State themeCardBackground: string = AppTheme.currentCardBackground;
   @State capturing: boolean = false;
+  @StorageLink('privacyMode') privacy: boolean = false;
   @StorageLink('shellDrawerOpen') drawer: boolean = false;
   @State visited: number[] = [];
   @State contentWidth: number = 360;
@@ -346,9 +347,7 @@ export struct ShellPage {
           this.menuItem('程序更新', () => this.open('UpdatePage'))
         }
         this.menuItem('主题设置', () => { this.menu = false; this.themeRadius = AppTheme.radiusCard; this.themeCardBackground = AppTheme.currentCardBackground; this.theme = true; })
-        if (this.currentIndex !== 3) {
-          this.menuItem(this.capturing ? '正在生成长截图…' : '长截图分享', () => this.capturePage())
-        }
+        this.menuItem(this.capturing ? '正在生成长截图…' : '长截图分享', () => this.capturePage())
         if (this.superuser && this.rssEnabled) {
           this.menuItem('RSS 订阅', () => this.open('RssPage'))
         }
@@ -411,7 +410,7 @@ export struct ShellPage {
         this.menuItem('退出登录', () => this.doLogout(false), true)
       }.padding({ left: 14, right: 14, top: this.safeTop + 8, bottom: this.safeBottom + 8 })
         .alignItems(HorizontalAlign.Start).width('100%')
-    }.height('100%').width('100%').align(Alignment.Top).backgroundColor(AppTheme.currentCardBackground)
+    }.constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).width('100%').align(Alignment.Top).backgroundColor(AppTheme.currentCardBackground)
   }
 
   @Builder
@@ -506,7 +505,7 @@ export struct ShellPage {
             .accessibilityText('账号菜单').onClick(() => this.menu = true)
             }
         .bindSheet(this.menu, this.accountMenu(), { radius: AppTheme.sheetRadius,
-          height: '78%', backgroundColor: AppTheme.currentCardBackground,
+          height: SheetSize.FIT_CONTENT, showClose: true, backgroundColor: AppTheme.currentCardBackground,
           onDisappear: () => this.menu = false
         })
         .width('100%')
@@ -526,8 +525,11 @@ export struct ShellPage {
             Column() { DashboardPage({ refreshRevision: this.refreshRevision }) }.width('100%').height('100%')
               .visibility(this.currentIndex === 2 ? Visibility.Visible : Visibility.None)
           }
-          if (this.currentIndex === 3) {
-            DownloadsPage({ refreshRevision: this.refreshRevision })
+          if (this.visited.includes(3)) {
+            Column() {
+              DownloadsPage({ refreshRevision: this.refreshRevision, privacy: this.privacy, capturing: this.capturing,
+                active: this.currentIndex === 3 && this.visible && this.appForeground })
+            }.width('100%').height('100%').visibility(this.currentIndex === 3 ? Visibility.Visible : Visibility.None)
           }
           if (this.visited.includes(4) && this.superuser) {
             Column() { TasksPage({ refreshRevision: this.refreshRevision }) }.width('100%').height('100%')
@@ -537,7 +539,7 @@ export struct ShellPage {
         .layoutWeight(1)
         .width('100%')
         .bindSheet(this.inviting, this.inviteEditor(), { radius: AppTheme.sheetRadius,
-          height: '55%', showClose: false, backgroundColor: AppTheme.currentCardBackground,
+          height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground,
           onDisappear: () => this.inviting = false
         })
       }
@@ -582,7 +584,7 @@ export struct ShellPage {
     .keyboardShortcut('5', [ModifierKey.ALT], () => this.switchTab(4))
     .keyboardShortcut('m', [ModifierKey.CTRL], () => this.toggleNavigation())
     .bindSheet(this.theme, this.themeEditor(), { radius: AppTheme.sheetRadiusFor(this.themeRadius),
-      height: SheetSize.LARGE, showClose: false, backgroundColor: this.themeCardBackground, onDisappear: () => {
+      height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: this.themeCardBackground, onDisappear: () => {
         this.theme = false;
         this.themeRadius = AppTheme.radiusCard;
         this.themeCardBackground = AppTheme.currentCardBackground;

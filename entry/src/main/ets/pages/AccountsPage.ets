@@ -9,10 +9,12 @@ import { LoadingView } from '../components/Widgets';
 import { AuthorizedUser, isCurrentUser } from '../model/Accounts';
 import { User } from '../model/Models';
 import { AppState } from '../state/AppState';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 @Entry
 @Component
 struct AccountsPage {
+  private listScroller: ListScroller = new ListScroller();
   @State admin: boolean = false;
   @State users: User[] = [];
   @State licenses: AuthorizedUser[] = [];
@@ -67,6 +69,31 @@ struct AccountsPage {
     } finally {
       this.loading = false;
     }
+  }
+
+  @Builder
+  private userSwipeStart(user: User) {
+    ListSwipeAction('编辑', false, this.busy || this.loading,
+      () => performSwipeAction(this.listScroller, () => this.edit(AccountAction.Edit, user)))
+  }
+
+  @Builder
+  private userSwipeEnd(user: User) {
+    ListSwipeAction('启停', false, this.busy || this.loading || isCurrentUser(user, AppState.I.auth.user),
+      () => performSwipeAction(this.listScroller, () => this.change(user, false)))
+  }
+
+  @Builder
+  private licenseSwipeStart(user: AuthorizedUser) {
+    ListSwipeAction('续期', false, this.busy || this.loading,
+      () => performSwipeAction(this.listScroller, () => this.edit(AccountAction.Renew, null, user)))
+  }
+
+  @Builder
+  private licenseSwipeEnd(user: AuthorizedUser) {
+    ListSwipeAction('删除', true, this.busy || this.loading || user.id <= 0,
+      () => performSwipeAction(this.listScroller, () => this.perform('删除授权',
+        `确认删除 ${user.title()} 的授权？删除后无法恢复。`, () => AccountService.removeLicense(user), true)))
   }
 
   private edit(mode: AccountAction, user: User | null = null, license: AuthorizedUser | null = null): void {
@@ -207,23 +234,25 @@ struct AccountsPage {
           if (!(this.admin ? this.filteredLicenses().length : this.filteredUsers().length)) {
             Text(this.query.trim() ? '没有匹配的用户' : '暂无用户').fontColor(AppTheme.currentTextSecondary).padding(24)
           }
-          List({ space: 10 }) {
+          ListRefresh({ refresh: () => this.load() }) {
+          List({ space: 10, scroller: this.listScroller }) {
             if (this.admin) {
               ForEach(this.filteredLicenses(), (row: AuthorizedUser) => {
-                ListItem() { this.licenseCard(row) }
+                ListItem() { this.licenseCard(row) }.swipeAction({ start: this.licenseSwipeStart(row), end: this.licenseSwipeEnd(row), edgeEffect: SwipeEdgeEffect.Spring })
               }, (row: AuthorizedUser) => `${this.revision}-${row.id}-${row.title()}`)
             } else {
               ForEach(this.filteredUsers(), (user: User) => {
-                ListItem() { this.userCard(user) }
+                ListItem() { this.userCard(user) }.swipeAction({ start: this.userSwipeStart(user), end: this.userSwipeEnd(user), edgeEffect: SwipeEdgeEffect.Spring })
               }, (user: User) => `${this.revision}-${user.id}-${user.username}`)
             }
-          }.layoutWeight(1).width('100%')
+          }.height('100%').width('100%')
+          }
         }.layoutWeight(1).width('100%').enabled(!this.busy)
         .padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 10 })
       }
     }.width('100%').height('100%').backgroundColor(AppTheme.currentBackground)
     .bindSheet(this.sheet, this.editor(), { radius: AppTheme.sheetRadius,
-      height: '78%', showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => this.sheet = false
+      height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground, onDisappear: () => this.sheet = false
     })
   }
 }

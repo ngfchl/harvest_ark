@@ -7,6 +7,18 @@ import { window } from '@kit.ArkUI';
 export class SafeArea {
   private static statusBarHeight: number = 40;
   private static navigationBarHeight: number = 20;
+  private static windowHeight: number = 800;
+
+  // FIT_CONTENT 由根节点的自然高度决定，不能再用百分比高度反向依赖 Sheet。
+  static get sheetMaxHeight(): number {
+    return Math.max(160, SafeArea.windowHeight - SafeArea.topPadding - 16);
+  }
+
+  // 给固定标题、页签和底部按钮预留空间。较短的内容保持自身高度。
+  static sheetBodyHeight(reserved: number = 180): number {
+    return Math.max(96, SafeArea.sheetMaxHeight - SafeArea.bottomPadding - reserved);
+  }
+
   private static initialized: boolean = false;
 
   /** 初始化安全区域（需在 onWindowStageCreate 后调用） */
@@ -31,7 +43,9 @@ export class SafeArea {
       const navigation = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
       const top = Math.max(0, px2vp(system.topRect.height));
       const bottom = Math.max(0, px2vp(navigation.bottomRect.height));
-      if (SafeArea.initialized && top === SafeArea.statusBarHeight && bottom === SafeArea.navigationBarHeight) return;
+      const height = px2vp(win.getWindowProperties().windowRect.height);
+      if (height === SafeArea.windowHeight && SafeArea.initialized && top === SafeArea.statusBarHeight && bottom === SafeArea.navigationBarHeight) return;
+      if (height > 0) SafeArea.windowHeight = height;
       SafeArea.statusBarHeight = top;
       SafeArea.navigationBarHeight = bottom;
       SafeArea.initialized = true;

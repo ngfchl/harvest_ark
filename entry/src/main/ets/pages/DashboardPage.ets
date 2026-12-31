@@ -14,6 +14,8 @@ import { ActionLink, RetryPanel } from '../components/PageControls';
 import { FormHeader } from '../components/FormControls';
 import { ServerMonitor } from '../components/ServerMonitor';
 import { ScreenshotService, ScreenshotTarget } from '../common/Screenshot';
+import { Clipboard } from '../common/Clipboard';
+import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 @Component
 export struct DashboardPage {
@@ -216,12 +218,12 @@ export struct DashboardPage {
     Row({ space: 8 }) {
       ActionLink({ label: '卡片设置', grow: true, action: () => this.editing = true }).layoutWeight(1).width('100%')
         .bindSheet(this.editing, this.chartsPanel(), { radius: AppTheme.sheetRadius,
-          height: SheetSize.LARGE, showClose: false, backgroundColor: AppTheme.currentCardBackground,
+          height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground,
           onDisappear: () => this.editing = false
         })
       ActionLink({ label: '工具', grow: true, action: () => this.tools = true }).layoutWeight(1).width('100%')
         .bindSheet(this.tools, this.toolsPanel(), { radius: AppTheme.sheetRadius,
-          height: '68%', backgroundColor: AppTheme.currentCardBackground, showClose: false,
+          height: SheetSize.FIT_CONTENT, backgroundColor: AppTheme.currentCardBackground, showClose: false,
           onDisappear: () => this.tools = false
         })
       ActionLink({ label: this.privacy ? '显示名称' : '隐藏名称', grow: true, action: () => this.togglePrivacy() }).layoutWeight(1).width('100%')
@@ -306,6 +308,18 @@ export struct DashboardPage {
     }));
   }
 
+  private detailScroller: ListScroller = new ListScroller();
+
+  @Builder
+  private detailSwipeStart(row: string) {
+    ListSwipeAction('复制', false, false, () => performSwipeAction(this.detailScroller, async () => { await Clipboard.copy(row); }))
+  }
+
+  @Builder
+  private detailSwipeEnd(row: string) {
+    ListSwipeAction('关闭', false, false, () => performSwipeAction(this.detailScroller, () => this.detailVisible = false))
+  }
+
   @Builder
   private details() {
     Column({ space: 10 }) {
@@ -314,15 +328,17 @@ export struct DashboardPage {
         EmptyView('暂无站点明细')
       } else {
         ForEach([this.detailPage], (page: number) => {
-          List({ space: 6 }) {
+          ListRefresh({ refresh: async () => { this.pageDetails(this.detailPage); } }) {
+          List({ space: 6, scroller: this.detailScroller }) {
             ForEach(this.detailRows, (row: string, index: number) => {
               ListItem() {
                 Text(`${page * 30 + index + 1}. ${row}`).fontSize(14).width('100%')
                   .fontColor(AppTheme.currentTextPrimary).wordBreak(WordBreak.BREAK_ALL).padding(8)
                   .backgroundColor(AppTheme.currentSurface).borderRadius(8)
-              }
+              }.swipeAction({ start: this.detailSwipeStart(row), end: this.detailSwipeEnd(row), edgeEffect: SwipeEdgeEffect.Spring })
             }, (_: string, index: number) => String(index))
-          }.layoutWeight(1).width('100%')
+          }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(154) }).width('100%')
+          }
         }, (page: number) => String(page))
         Row({ space: 8 }) {
           Button('上一页').height(44).layoutWeight(1).enabled(this.detailPage > 0).onClick(() => this.pageDetails(this.detailPage - 1))
@@ -335,7 +351,7 @@ export struct DashboardPage {
             .borderRadius(AppTheme.radiusButton)
         }
       }
-    }.width('100%').height('100%').padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 16, right: 16, bottom: SafeArea.bottomPadding + 12 })
   }
 
   build() {
@@ -364,7 +380,7 @@ export struct DashboardPage {
         .padding({ left: 16, right: 16, top: 12, bottom: 86 + SafeArea.bottomPadding })
       }
       .bindSheet(this.detailVisible, this.details(), { radius: AppTheme.sheetRadius,
-        height: SheetSize.LARGE, backgroundColor: AppTheme.currentCardBackground, showClose: false,
+        height: SheetSize.FIT_CONTENT, backgroundColor: AppTheme.currentCardBackground, showClose: false,
         onDisappear: () => { this.detailVisible = false; this.detailValues = []; this.detailRows = []; }
       })
       .align(Alignment.Top)

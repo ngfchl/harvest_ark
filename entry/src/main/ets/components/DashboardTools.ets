@@ -89,8 +89,8 @@ export struct DashboardTools {
             } })
           }
         }.width('100%').alignItems(HorizontalAlign.Start).padding({ bottom: 16 })
-      }.layoutWeight(1).align(Alignment.Top)
-    }.width('100%').height('100%').padding({ left: 20, right: 20, top: 8, bottom: SafeArea.bottomPadding + 8 })
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(100) }).align(Alignment.Top)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).padding({ left: 20, right: 20, top: 8, bottom: SafeArea.bottomPadding + 8 })
     .enabled(!this.busy).backgroundColor(AppTheme.currentCardBackground)
   }
 }

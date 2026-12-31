@@ -111,14 +111,14 @@ export struct ChartSettings {
             }.width('100%').height(48)
           }, (key: string, index: number) => key + index)
         }.width('100%').alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).width('100%').align(Alignment.Top)
+      }.constraintSize({ maxHeight: SafeArea.sheetBodyHeight(180) }).width('100%').align(Alignment.Top)
       if (this.error) {
         Text(this.error).fontColor(AppTheme.danger).fontSize(13)
       }
       Button('保存布局').height(44).width('100%').backgroundColor(AppTheme.currentAccent).onClick(() => this.save())
         .type(ButtonType.Normal)
         .borderRadius(AppTheme.radiusButton)
-    }.width('100%').height('100%').backgroundColor(AppTheme.currentCardBackground).enabled(!this.busy)
+    }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).backgroundColor(AppTheme.currentCardBackground).enabled(!this.busy)
     .padding({ left: 18, right: 18, top: 10, bottom: SafeArea.bottomPadding + 12 })
   }
 

@@ -1,6 +1,1 @@
-import { hapTasks } from '@ohos/hvigor-ohos-plugin';
-
-export default {
-  system: hapTasks,
-  dependencies: []
-};
+export { HapTasks } from '@ohos/hvigor-ohos-arkui-x-plugin';

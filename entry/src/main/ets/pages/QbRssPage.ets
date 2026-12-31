@@ -21,6 +21,7 @@ const EDIT_LABELS: Record<string, string> = {
 @Entry
 @Component
 struct QbRssPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @State devices: Downloader[] = [];
   @State device: string = '';
   @State tab: number = 0;

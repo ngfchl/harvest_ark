@@ -10,6 +10,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 export struct DownloaderPreferencesSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   downloaderId: string = '';
   transmission: boolean = false;
   close: () => void = () => {};

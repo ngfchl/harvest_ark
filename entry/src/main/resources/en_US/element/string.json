@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Harvest ArkUI-X client"
+    },
+    {
+      "name": "internet_reason",
+      "value": "用于连接 Harvest 服务器"
+    },
+    {
+      "name": "module_label",
+      "value": "收割机"
+    }
+  ]
+}

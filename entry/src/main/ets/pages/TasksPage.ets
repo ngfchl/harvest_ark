@@ -19,6 +19,7 @@ enum TaskPanel { Menu, Editor, Result }
 
 @Component
 export struct TasksPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @StorageLink('shellTab') shellTab: number = 2;
   @StorageLink('appForeground') foreground: boolean = true;
   @StorageLink('shellVisible') visible: boolean = true;

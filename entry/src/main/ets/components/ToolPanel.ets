@@ -22,6 +22,7 @@ const CHANNELS: Record<string, string> = {
 
 @Component
 export struct ToolPanel {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop active: boolean = false;
   syncConfig: () => Promise<boolean> = async () => false;
   @StorageLink('rssEnabled') rss: boolean = false;

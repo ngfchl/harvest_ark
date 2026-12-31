@@ -19,6 +19,7 @@ type JsonMap = Record<string, Object>;
 @Entry
 @Component
 struct SiteTimelinePage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @State loading: boolean = true;
   @State error: string = '';
   @State owner: number = 0;
@@ -118,7 +119,9 @@ struct SiteTimelinePage {
   private open(row: TimelineRow, address: string): void {
     this.selection = null;
     this.getUIContext().getRouter().pushUrl({ url: 'pages/SiteBrowserPage',
-      params: { 'url': address, 'name': row.title } as JsonMap });
+      params: { 'url': address, 'name': row.title, 'siteId': row.site?.site ?? '',
+        'cookie': row.site?.cookie ?? '', 'localStorage': row.site?.localStorage ?? '',
+        'userAgent': row.site?.userAgent ?? '' } as JsonMap });
   }
 
   private meta(row: TimelineRow): string[] {

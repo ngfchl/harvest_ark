@@ -12,6 +12,7 @@ import { SearchChip, SearchToggle } from './SearchSheets';
 
 @Component
 export struct PushTorrentSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   initialDownloader: Downloader | null = null;
   resources: SearchTorrent[] = [];
   sites: SiteInfo[] = [];

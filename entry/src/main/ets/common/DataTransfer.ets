@@ -7,6 +7,15 @@ import { Http } from './Http';
 import { AppState } from '../state/AppState';
 import { IMPORT_PATHS, IMPORT_SUFFIXES, ImportKind, ImportResult, validateImport } from '../model/Transfer';
 
+function multipart(name: string, contentType: string, data: Object, remoteFileName: string = '',
+  filePath: string = ''): http.MultiFormData {
+  const record: Record<string, Object> = { 'contentType': contentType, 'data': data };
+  record['name'] = name;
+  if (remoteFileName) record['remoteFileName'] = remoteFileName;
+  if (filePath) record['filePath'] = filePath;
+  return record as Object as http.MultiFormData;
+}
+
 class SelectedFile {
   name: string;
   size: number;
@@ -40,7 +49,9 @@ export class DataTransfer {
       const stat = await fs.stat(file.fd);
       const head = new ArrayBuffer(Math.min(4096, stat.size));
       const count = stat.size > 0 ? await fs.read(file.fd, head, { offset: 0 }) : 0;
-      const name = kind === ImportKind.Toml ? file.name.replace(/\.toml$/i, '.toml') : file.name;
+      const decoded = decodeURIComponent(uri.split('/').pop()?.split('?')[0] ?? '');
+      const fileName = decoded || 'import';
+      const name = kind === ImportKind.Toml ? fileName.replace(/\.toml$/i, '.toml') : fileName;
       validateImport(kind, name, stat.size, new Uint8Array(head, 0, count));
       if (files.some(item => item.name === name)) throw new Error('不能同时导入两个同名文件');
       const path = this.context.cacheDir + '/harvest-import-' + util.generateRandomUUID();
@@ -67,11 +78,11 @@ export class DataTransfer {
       this.checkSession();
       const parts: http.MultiFormData[] = [];
       if (kind === ImportKind.Toml) {
-        parts.push({ name: 'overwrite', contentType: 'text/plain', data: String(overwrite) });
+        parts.push(multipart('overwrite', 'text/plain', String(overwrite)));
       }
       for (const file of files) {
-        parts.push({ name: kind === ImportKind.Toml ? 'files' : 'file', contentType: 'application/octet-stream',
-          remoteFileName: file.name, filePath: file.path });
+        parts.push(multipart(kind === ImportKind.Toml ? 'files' : 'file', 'application/octet-stream', new ArrayBuffer(0),
+          file.name, file.path));
       }
       const response = await Http.transfer(IMPORT_PATHS[kind], parts);
       return new ImportResult(kind, response.msg, response.data);
@@ -92,8 +103,8 @@ export class DataTransfer {
     validateImport(ImportKind.Toml, name, bytes.byteLength, new Uint8Array(bytes));
     if (!upload) return this.writeFile(name, bytes);
     const parts: http.MultiFormData[] = [
-      { name: 'overwrite', contentType: 'text/plain', data: String(overwrite) },
-      { name: 'files', contentType: 'application/octet-stream', remoteFileName: name, data: bytes }
+      multipart('overwrite', 'text/plain', String(overwrite)),
+      multipart('files', 'application/octet-stream', bytes, name)
     ];
     const response = await Http.transfer(API.IMPORT_TOML, parts);
     const result = new ImportResult(ImportKind.Toml, response.msg, response.data);

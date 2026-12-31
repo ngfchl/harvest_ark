@@ -10,6 +10,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 export struct CategorySheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   downloaderId: string = '';
   close: () => void = () => {};
   @State categories: DownloadCategory[] = [];

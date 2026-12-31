@@ -15,6 +15,7 @@ const TITLES: string[] = ['新增用户', '编辑用户', '重置密码', '邀�
 
 @Component
 export struct AccountEditor {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   mode: AccountAction = AccountAction.Create;
   user: User | null = null;
   license: AuthorizedUser | null = null;

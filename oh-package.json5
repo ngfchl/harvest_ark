@@ -1,13 +1,11 @@
 {
   "modelVersion": "6.26.22",
-  "name": "harvest_ark",
-  "version": "1.0.0",
-  "description": "Harvest 鸿蒙客户端（ArkTS 复刻自 harvest_flutter）",
+  "name": "harvest_arkui",
+  "version": "2026.1221.01",
+  "description": "Harvest ArkUI-X client",
   "main": "",
   "author": "",
   "license": "",
   "dependencies": {},
-  "devDependencies": {
-    "@ohos/hypium": "1.0.21"
-  }
+  "devDependencies": { "@ohos/hypium": "1.0.21" }
 }

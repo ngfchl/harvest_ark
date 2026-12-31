@@ -3,6 +3,7 @@ import { AppTheme } from '../common/AppTheme';
 
 @Component
 export struct PageBar {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop title: string = '';
   @Prop actionLabel: string = '';
   @Prop busy: boolean = false;

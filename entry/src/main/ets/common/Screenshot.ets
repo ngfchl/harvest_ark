@@ -1,8 +1,7 @@
 import { common } from '@kit.AbilityKit';
-import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
-import { fileUri } from '@kit.CoreFileKit';
-import { systemShare } from '@kit.ShareKit';
+import { CrossPlatform } from './CrossPlatform';
 import { Logger } from './Logger';
 import { MAX_SCREENSHOT_HEIGHT, MAX_SCREENSHOT_BYTES, ScreenshotPlan, screenshotOffsets, copyScreenshotRows, bgraToRgba } from '../model/Screenshot';
 
@@ -143,62 +142,15 @@ export class ScreenshotService {
   }
 
   static async save(context: common.UIAbilityContext, capture: ScreenshotCapture): Promise<string> {
-    Logger.info('开始编码长截图 PNG');
     const buffer = await image.createImagePacker().packing(capture.bitmap, {
       format: 'image/png', quality: 100
     });
-    await fs.mkdir(context.cacheDir + '/screenshots', true).catch(() => {});
-    const cacheFile = await fs.open(context.cacheDir + '/screenshots/Harvest-last.png',
-      fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-    try {
-      let cached = 0;
-      while (cached < buffer.byteLength) {
-        cached += await fs.write(cacheFile.fd, cached ? buffer.slice(cached) : buffer);
-      }
-      await fs.fsync(cacheFile.fd);
-    } finally {
-      await fs.close(cacheFile);
-    }
     const name = 'Harvest-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '.png';
-    const documentPicker = new picker.DocumentViewPicker(context);
-    const options = new picker.DocumentSaveOptions();
-    options.newFileNames = [name];
-    options.fileSuffixChoices = ['.png'];
-    const uris = await documentPicker.save(options);
-    if (!uris.length) return '';
-    const file = await fs.open(uris[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-    try {
-      let written = 0;
-      while (written < buffer.byteLength) {
-        const count = await fs.write(file.fd, written ? buffer.slice(written) : buffer);
-        if (!count) throw new Error('截图未写入完成');
-        written += count;
-      }
-      await fs.fsync(file.fd);
-      await fs.mkdir(context.cacheDir + '/screenshots', true).catch(() => {});
-      await fs.copyFile(file.fd, context.cacheDir + '/screenshots/Harvest-saved.png').catch(() => {});
-      return uris[0];
-    } finally {
-      await fs.close(file);
-    }
+    return CrossPlatform.saveFile(name, buffer);
   }
 
   static async share(context: common.UIAbilityContext, path: string): Promise<void> {
     if (!path) throw new Error('请先保存截图');
-    const directory = context.cacheDir + '/screenshots';
-    await fs.mkdir(directory, true).catch(() => {});
-    const localPath = directory + '/Harvest-share.png';
-    const source = await fs.open(path, fs.OpenMode.READ_ONLY);
-    try {
-      await fs.copyFile(source.fd, localPath);
-    } finally {
-      await fs.close(source);
-    }
-    const data = new systemShare.SharedData({
-      utd: 'general.png', uri: fileUri.getUriFromPath(localPath),
-      title: 'Harvest 长截图', label: 'IMAGE'
-    });
-    const controller = new systemShare.ShareController(data);
-    await controller.show(context, {});
+    await CrossPlatform.shareFile(path, 'Harvest 长截图');
   }
 }

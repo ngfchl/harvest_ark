@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { AppConfig } from '../common/AppConfig';
+import { CrossPlatform } from '../common/CrossPlatform';
 import { AppState, LoginHistoryEntry } from '../state/AppState';
 import { SafeArea } from '../common/SafeArea';
 import { AppTheme } from '../common/AppTheme';
@@ -19,6 +20,7 @@ export struct LoginPage {
   @State server: string = '';
   @State username: string = '';
   @State password: string = '';
+  @State platformLabel: string = '鸿蒙';
   @State loading: boolean = false;
   @State safeTop: number = SafeArea.topPadding;
   @State safeBottom: number = SafeArea.bottomPadding;
@@ -27,10 +29,15 @@ export struct LoginPage {
   @State showHistory: boolean = false;
   @State historyList: LoginHistoryEntry[] = [];
   @StorageLink('themeRevision') themeRevision: number = 0;
-  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
+  @StorageLink('safeAreaRevision') @Watch('safeAreaChanged') safeAreaRevision: number = 0;
   @StorageLink('loginMessage') loginMessage: string = '';
   private historyRevision: number = 0;
   private listScroller: ListScroller = new ListScroller();
+
+  private safeAreaChanged(): void {
+    this.safeTop = SafeArea.topPadding;
+    this.safeBottom = SafeArea.bottomPadding;
+  }
 
   aboutToDisappear(): void {
     this.historyRevision++;
@@ -41,6 +48,7 @@ export struct LoginPage {
     this.safeTop = SafeArea.topPadding;
     this.safeBottom = SafeArea.bottomPadding;
     this.refreshHistory();
+    CrossPlatform.platformName().then((name: string) => this.platformLabel = name).catch(() => {});
     this.server = AppConfig.baseUrl;
     this.showHistory = AppStorage.get<boolean>('chooseAccount') ?? false;
     AppStorage.setOrCreate('chooseAccount', false);
@@ -173,7 +181,7 @@ export struct LoginPage {
             .maxLines(1).minFontSize(22).maxFontSize(30)
             .margin({ top: 16 })
 
-          Text('PT 收割机 · 鸿蒙客户端')
+          Text('PT 收割机 · ' + this.platformLabel)
             .fontSize(13)
             .fontColor(AppTheme.currentTextMuted)
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -202,6 +210,7 @@ export struct LoginPage {
               .backgroundColor(AppTheme.currentSurface)
               .borderRadius(10)
               .border({ width: 0.5, color: AppTheme.currentBorder })
+              .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
               .onChange(v => {
                 if (v !== this.server) {
                   this.historyRevision++;
@@ -219,7 +228,7 @@ export struct LoginPage {
               .fontSize(12)
               .fontColor(AppTheme.currentTextMuted)
             TextInput({ placeholder: '用户名', text: this.username })
-              .type(InputType.USER_NAME)
+              .type(InputType.Normal)
               .placeholderColor(AppTheme.currentTextMuted)
               .fontColor(AppTheme.currentTextPrimary)
               .width('100%')
@@ -228,6 +237,7 @@ export struct LoginPage {
               .backgroundColor(AppTheme.currentSurface)
               .borderRadius(10)
               .border({ width: 0.5, color: AppTheme.currentBorder })
+              .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
               .onChange(v => {
                 if (v !== this.username) {
                   this.historyRevision++;
@@ -254,6 +264,7 @@ export struct LoginPage {
               .backgroundColor(AppTheme.currentSurface)
               .borderRadius(10)
               .border({ width: 0.5, color: AppTheme.currentBorder })
+              .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
               .onChange(v => {
                 if (v !== this.password) this.historyRevision++;
                 this.password = v;

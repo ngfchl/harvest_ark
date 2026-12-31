@@ -9,6 +9,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 export struct SetupSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   defaults: JsonMap = {};
   close: () => void = () => {};
   complete: (username: string, password: string) => void = () => {};

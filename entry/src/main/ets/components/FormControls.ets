@@ -1,7 +1,9 @@
 import { AppTheme } from '../common/AppTheme';
+import { SafeArea } from '../common/SafeArea';
 
 @Component
 export struct FormField {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop label: string = '';
   @Prop value: string = '';
   @Prop hint: string = '';
@@ -17,10 +19,12 @@ export struct FormField {
         TextArea({ text: this.value, placeholder: this.hint }).height(96).fontSize(14)
           .fontColor(AppTheme.currentTextPrimary).backgroundColor(AppTheme.currentBackground)
           .borderRadius(10).onChange(this.change)
+          .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
       } else {
         TextInput({ text: this.value, placeholder: this.hint }).type(this.type).fontSize(14).height(42)
           .fontColor(AppTheme.currentTextPrimary).backgroundColor(AppTheme.currentBackground)
           .borderRadius(10).onChange(this.change)
+          .onFocus(() => SafeArea.onInputFocus()).onBlur(() => SafeArea.onInputBlur())
       }
     }.width('100%').alignItems(HorizontalAlign.Start).enabled(this.editable)
   }

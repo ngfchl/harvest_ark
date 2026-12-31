@@ -6,6 +6,7 @@ import { FILTER_GROUPS, ResourceFilter, SearchSettings, SearchTorrent } from '..
 
 @Component
 export struct SearchChip {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop label: string = '';
   @Prop selected: boolean = false;
   @Prop disabled: boolean = false;

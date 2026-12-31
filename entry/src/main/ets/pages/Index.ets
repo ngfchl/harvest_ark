@@ -1,4 +1,5 @@
 import { NoticeDelivery } from '../common/NoticeDelivery';
+import { HarmonyServices } from '../common/HarmonyServices';
 import { confirmAction } from '../components/PageControls';
 import { promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -8,6 +9,9 @@ import { AppState } from '../state/AppState';
 import { ImageProxy } from '../common/ImageProxy';
 import { PreloadService } from '../common/PreloadService';
 import { Logger } from '../common/Logger';
+import { SafeArea } from '../common/SafeArea';
+import { AppTheme } from '../common/AppTheme';
+import { CrossPlatform } from '../common/CrossPlatform';
 import { LoginPage } from './LoginPage';
 import { ShellPage } from './ShellPage';
 
@@ -18,7 +22,8 @@ import { ShellPage } from './ShellPage';
 @Entry
 @Component
 struct Index {
-  @StorageLink('themeRevision') themeRevision: number = 0;
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
+  @StorageLink('themeRevision') @Watch('systemBarsChanged') themeRevision: number = 0;
   @StorageLink('shellVisible') visible: boolean = true;
   @StorageLink('shellDrawerOpen') drawer: boolean = false;
   @StorageLink('noticeTapAccount') @Watch('openNotice') noticeTapAccount: string = '';
@@ -28,6 +33,7 @@ struct Index {
   @StorageLink('forceLoginState') @Watch('onForceLoginStateChange') forceLoginState: boolean = false;
 
   aboutToAppear(): void {
+    SafeArea.configureKeyboard(this.getUIContext());
     this.init();
   }
 
@@ -64,11 +70,14 @@ struct Index {
   private async init(): Promise<void> {
     try {
       const context = getContext(this) as common.UIAbilityContext;
+      SafeArea.useNativeContainer();
+      HarmonyServices.init(context);
       NoticeDelivery.init(context);
       await Prefs.init(context);
       await AppConfig.init(context);
       await AppConfig.loadImageProxy(context);
       ImageProxy.setProxy(AppConfig.getImageProxy());
+      this.systemBarsChanged();
       await AppState.I.loadLoginHistory();
       await AppState.I.restore(context);
     } catch {
@@ -89,6 +98,15 @@ struct Index {
     }
   }
 
+  private systemBarsChanged(): void {
+    CrossPlatform.setSystemBars(AppState.I.theme.dark, AppTheme.currentBackground).catch(() => {});
+  }
+
+  private onAreaChanged(area: Area): void {
+    SafeArea.setContentHeight(Number(area.height));
+    SafeArea.refreshNativeInsets().catch(() => {});
+  }
+
   private openNotice(): void {
     if (!this.noticeTapAccount || !this.ready) return;
     const account = this.noticeTapAccount;
@@ -102,6 +120,7 @@ struct Index {
   private onForceLoginStateChange(): void {
     if (this.forceLoginState) {
       this.loggedIn = AppState.I.auth.loggedIn;
+      this.systemBarsChanged();
       this.ready = true;
       // 登录成功后预加载下载器数据
       if (this.loggedIn) {
@@ -125,14 +144,19 @@ struct Index {
       .width('100%')
       .height('100%')
       .backgroundColor($r('app.color.start_window_background'))
+      .padding({ bottom: SafeArea.keyboardInset })
+      .onAreaChange((_, area) => this.onAreaChanged(area))
     } else if (this.loggedIn) {
       Column() {
         ForEach([this.themeRevision], (revision: number) => {
           ShellPage()
         }, (revision: number) => String(revision))
-      }.width('100%').height('100%')
+      }.width('100%').height('100%').padding({ bottom: SafeArea.keyboardInset })
+      .onAreaChange((_, area) => this.onAreaChanged(area))
     } else {
       LoginPage()
+        .padding({ bottom: SafeArea.keyboardInset })
+        .onAreaChange((_, area) => this.onAreaChanged(area))
     }
   }
 }

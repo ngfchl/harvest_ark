@@ -16,6 +16,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 struct OptionCard {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   item: OptionItem = new OptionItem(OPTION_DEFS[0]);
   @State expanded: boolean = false;
   @State saving: boolean = false;

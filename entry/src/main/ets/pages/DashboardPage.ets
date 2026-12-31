@@ -19,6 +19,7 @@ import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/
 
 @Component
 export struct DashboardPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @StorageLink('shellTab') shellTab: number = 2;
   @Prop @Watch('autoRefresh') refreshRevision: number = 0;
   @State layout: DashboardLayout = new DashboardLayout();

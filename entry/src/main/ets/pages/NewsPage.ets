@@ -87,6 +87,7 @@ const DOUBAN_RANKS: Record<string, string> = { '1': '电影榜', '2': '剧集榜
 
 @Component
 export struct NewsPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @StorageLink('tmdbEnabled') @Watch('sourcesChanged') tmdbEnabled: boolean = false;
   @StorageLink('doubanEnabled') @Watch('sourcesChanged') doubanEnabled: boolean = false;
   @State currentTab: number = 0;

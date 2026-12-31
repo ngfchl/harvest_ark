@@ -20,6 +20,7 @@ import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/
 @Entry
 @Component
 struct NoticePage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   private listScroller: ListScroller = new ListScroller();
   @State expanded: number = -1;
   @State notices: NoticeItem[] = [];

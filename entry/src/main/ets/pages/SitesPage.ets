@@ -29,6 +29,7 @@ import { ScreenshotService, ScreenshotTarget } from '../common/Screenshot';
  */
 @Component
 export struct SitesPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @StorageLink('shellTab') shellTab: number = 2;
   @Prop @Watch('autoRefresh') refreshRevision: number = 0;
   @State sites: SiteInfo[] = [];
@@ -671,7 +672,9 @@ export struct SitesPage {
     this.menuVisible = false;
     const title = (this.menuSite.nickname || this.menuSite.site) + ' · ' + target.label;
     this.getUIContext().getRouter().pushUrl({ url: 'pages/SiteBrowserPage',
-      params: { 'url': target.address, 'name': title, 'targets': this.targets } as Record<string, Object> })
+      params: { 'url': target.address, 'name': title, 'targets': this.targets,
+        'siteId': this.menuSite.site, 'cookie': this.menuSite.cookie, 'localStorage': this.menuSite.localStorage,
+        'userAgent': this.menuSite.userAgent } as Record<string, Object> })
       .catch(() => { promptAction.showToast({ message: '无法打开站点' }); });
   }
 

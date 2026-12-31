@@ -12,6 +12,7 @@ import { ActionLink, RetryPanel } from './PageControls';
 
 @Component
 export struct RssEditor {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   kind: RssKind = RssKind.Feed;
   initial: RssEntry = new RssEntry();
   close: () => void = () => {};

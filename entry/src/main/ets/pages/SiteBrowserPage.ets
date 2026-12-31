@@ -4,10 +4,14 @@ import { AppTheme } from '../common/AppTheme';
 import { SafeArea } from '../common/SafeArea';
 import { ActionLink, confirmAction } from '../components/PageControls';
 import { BrowseTarget, browserOrigin } from '../model/SiteConfig';
+import { CrossPlatform } from '../common/CrossPlatform';
+import { LoadingView } from '../components/Widgets';
+import { Logger } from '../common/Logger';
 
 @Entry
 @Component
 struct SiteBrowserPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @State address: string = '';
   @State title: string = '站点浏览器';
   @State progress: number = 0;
@@ -15,6 +19,12 @@ struct SiteBrowserPage {
   @State error: string = '';
   @State blocked: string = '';
   @State targets: BrowseTarget[] = [];
+  @State sessionReady: boolean = false;
+  private cookie: string = '';
+  private localStorage: string = '';
+  private userAgent: string = '';
+  private localStorageReloaded: boolean = false;
+  private initializing: boolean = true;
   private origin: string = '';
   private controller: webview.WebviewController = new webview.WebviewController();
 
@@ -26,6 +36,10 @@ struct SiteBrowserPage {
     this.title = String(params?.['name'] || '站点浏览器');
     this.current = address;
     this.address = address;
+    this.cookie = String(params?.['cookie'] ?? '').trim();
+    this.localStorage = String(params?.['localStorage'] ?? '').trim();
+    this.userAgent = String(params?.['userAgent'] ?? '').trim();
+    this.prepareSession();
     const links = params?.['targets'];
     if (Array.isArray(links)) {
       this.title = this.title.split(' · ')[0];
@@ -40,7 +54,6 @@ struct SiteBrowserPage {
       this.controller.stop();
     } catch {}
     try {
-      webview.WebCookieManager.clearAllCookiesSync(true);
       webview.WebStorage.deleteAllData(true);
     } catch {}
   }
@@ -65,6 +78,151 @@ struct SiteBrowserPage {
     return this.back();
   }
 
+  private async prepareSession(): Promise<void> {
+    this.sessionReady = false;
+    try {
+      await this.injectCookies();
+    } catch {
+      this.error = '站点 Cookie 注入失败，仍可尝试继续浏览';
+    } finally {
+      this.sessionReady = true;
+    }
+  }
+
+  private async injectCookies(): Promise<void> {
+    if (!this.cookie || !this.origin) return;
+    const attributes = ['path', 'domain', 'expires', 'max-age', 'secure', 'httponly', 'samesite', 'priority'];
+    for (const part of this.cookie.split(';')) {
+      const pair = part.trim();
+      const index = pair.indexOf('=');
+      if (index <= 0) continue;
+      const name = pair.slice(0, index).trim();
+      if (!name || attributes.includes(name.toLowerCase())) continue;
+      let value = pair + '; Path=/; HttpOnly';
+      if (this.origin.startsWith('https://')) value += '; Secure';
+      try {
+        if (CrossPlatform.hasNativeBridge()) await CrossPlatform.webCookieSet(this.origin, value);
+        else {
+          const manager = webview.WebCookieManager as Object as Record<string, Object>;
+          const config = manager['configCookieSync'] as (address: string, cookie: string, incognito: boolean, httpOnly: boolean) => void;
+          config(this.origin, value, false, true);
+        }
+      } catch {
+        throw new Error('站点 Cookie 注入失败');
+      }
+    }
+  }
+
+  private localStorageScript(): string {
+    if (!this.localStorage || !this.origin) return '';
+    let host = this.origin;
+    const scheme = host.indexOf('://');
+    if (scheme >= 0) host = host.slice(scheme + 3);
+    host = host.split('/')[0].split(':')[0].toLowerCase();
+    const encodedStorage = JSON.stringify(this.localStorage);
+    const hosts = [host];
+    const baseHost = host.startsWith('www.') ? host.slice(4) : (host.startsWith('m.') ? host.slice(2) : host);
+    hosts.push(baseHost, 'www.' + baseHost, 'm.' + baseHost);
+    const encodedHost = JSON.stringify(hosts);
+    return `(() => {
+      const marker = '__harvest_local_storage_injected__';
+      try { if (window.sessionStorage.getItem(marker) === 'cleared') return '0'; } catch (_) {}
+      if (!${encodedHost}.includes(window.location.hostname.toLowerCase())) return '0';
+      const raw = ${encodedStorage};
+      const valueText = (value) => {
+        if (value === undefined || value === null) return '';
+        if (typeof value === 'string') return value;
+        if (typeof value === 'object') { try { return JSON.stringify(value); } catch (_) {} }
+        return String(value);
+      };
+      const setItem = (key, value) => {
+        if (key === undefined || key === null || String(key).length === 0) return 0;
+        window.localStorage.setItem(String(key), valueText(value));
+        return 1;
+      };
+      let count = 0;
+      const text = String(raw || '').trim();
+      const applyText = (source) => {
+        let total = 0;
+        source.split(';').forEach((part) => {
+          const index = part.indexOf('=');
+          if (index > 0) total += setItem(part.slice(0, index).trim(), part.slice(index + 1).trim());
+        });
+        return total;
+      };
+      if (text.startsWith('{') || text.startsWith('[')) {
+        try {
+          const data = JSON.parse(text);
+          if (Array.isArray(data)) {
+            data.forEach((item) => {
+              if (Array.isArray(item) && item.length >= 2) count += setItem(item[0], item[1]);
+              else if (item && typeof item === 'object') {
+                const key = item.name ?? item.key;
+                if (key !== undefined) count += setItem(key, item.value);
+              }
+            });
+          } else if (data && typeof data === 'object') {
+            Object.keys(data).forEach((key) => count += setItem(key, data[key]));
+          }
+        } catch (_) { count = applyText(text); }
+      } else { count = applyText(text); }
+      if (count > 0) {
+        try { window.sessionStorage.setItem(marker, 'injected'); } catch (_) {}
+      }
+      return String(count);
+    })()`;
+  }
+
+  private bootstrapHtml(): string {
+    const target = JSON.stringify(this.address);
+    const script = this.localStorageScript();
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>(function(){try{${script}}catch(e){};window.location.replace(${target});})();</script></head><body></body></html>`;
+  }
+
+  private attached(): void {
+    try {
+      if (this.userAgent) this.controller.setCustomUserAgent(this.userAgent);
+      if (this.localStorage) {
+        this.controller.loadData(this.bootstrapHtml(), 'text/html', 'UTF-8', this.address, this.address);
+        setTimeout(() => this.controller.loadUrl(this.current), 350);
+      } else {
+        this.controller.loadUrl(this.address);
+      }
+      this.initializing = false;
+    } catch {
+      this.error = '内置浏览器初始化失败';
+    }
+  }
+
+  private async pageEnd(): Promise<void> {
+    this.progress = 100;
+    const script = this.localStorageScript();
+    if (!script || this.localStorageReloaded) return;
+    try {
+      const result = await this.controller.runJavaScript(script);
+      Logger.info('[SiteBrowser] localStorageInjection=' + String(result));
+      const count = Number(String(result).replace(/["']/g, '')) || 0;
+      this.localStorageReloaded = true;
+      if (count > 0) this.controller.loadUrl(this.current);
+    } catch {
+      this.error = 'LocalStorage 注入失败';
+    }
+    await this.logSessionState();
+  }
+
+  private async logSessionState(): Promise<void> {
+    try {
+      const browserState = await this.controller.runJavaScript('JSON.stringify({host:window.location.hostname,localStorage:Object.keys(window.localStorage).join("|")})');
+      let nativeCookieCount = 0;
+      try {
+        const nativeCookie = await webview.WebCookieManager.fetchCookie(this.origin);
+        nativeCookieCount = nativeCookie.split(';').filter((value: string) => value.includes('=')).length;
+      } catch {}
+      Logger.info('[SiteBrowser] configuredCookie=' + this.cookie.split(';').filter(v => v.includes('=')).length +
+        ' nativeCookie=' + nativeCookieCount + ' state=' + browserState);
+    } catch {}
+  }
+
   private load(address: string): void {
     if (!this.origin || browserOrigin(address) !== this.origin) return;
     this.blocked = '';
@@ -76,9 +234,18 @@ struct SiteBrowserPage {
     }
   }
 
+  private async openExternal(url: string): Promise<void> {
+    try {
+      await CrossPlatform.openUrl(url);
+    } catch {
+      this.error = '无法打开系统浏览器';
+    }
+  }
+
   private intercept(request: WebResourceRequest): boolean {
     if (!request.isMainFrame()) return false;
     const address = request.getRequestUrl();
+    if (this.initializing && address === 'about:blank') return false;
     if (browserOrigin(address) === this.origin) return false;
     if (browserOrigin(address)) this.blocked = address;
     else this.error = '无法在应用内打开此链接';
@@ -90,7 +257,7 @@ struct SiteBrowserPage {
     const ctx = this.getUIContext();
     if (!origin || !await confirmAction(ctx, '在浏览器打开', '即将离开当前私密窗口，访问 ' + origin + '。')) return;
     try {
-      await (ctx.getHostContext() as common.UIAbilityContext).openLink(address, { appLinkingOnly: false });
+      await CrossPlatform.openUrl(address);
     } catch {
       ctx.getPromptAction().showToast({ message: '无法打开外部浏览器' });
     }
@@ -134,20 +301,13 @@ struct SiteBrowserPage {
       } else if (this.error) {
         Text(this.error).fontColor(AppTheme.danger).fontSize(14).padding(10)
       }
-      if (this.address) {
+      if (this.address && this.sessionReady) {
         Progress({ value: this.progress, total: 100 }).color(AppTheme.currentAccent).width('100%').height(2)
           .opacity(this.progress >= 100 ? 0 : 1)
-        Web({ src: this.address, controller: this.controller, incognitoMode: true })
+        Web({ src: 'about:blank', controller: this.controller, incognitoMode: false })
           .javaScriptAccess(true).domStorageAccess(true).fileAccess(false).mixedMode(MixedMode.None)
-          .multiWindowAccess(false).layoutWeight(1)
-          .onControllerAttached(() => {
-            try {
-              webview.WebCookieManager.clearAllCookiesSync(true);
-              webview.WebStorage.deleteAllData(true);
-            } catch {
-              this.error = '私密窗口初始化失败';
-            }
-          })
+          .layoutWeight(1)
+          .onControllerAttached(() => this.attached())
           .onLoadIntercept(event => event ? this.intercept(event.data) : false)
           .onOverrideUrlLoading(request => this.intercept(request))
           .onProgressChange(event => { this.progress = event.newProgress; })
@@ -160,7 +320,9 @@ struct SiteBrowserPage {
           .onErrorReceive(event => {
             if (event.request.isMainFrame() && !this.blocked) this.error = '网页加载失败，请检查连接后刷新';
           })
-          .onPageEnd(() => this.progress = 100)
+          .onPageEnd(() => this.pageEnd())
+      } else if (this.address) {
+        LoadingView()
       } else {
         Text('请检查站点镜像或链接地址').padding(20).fontSize(14).fontColor(AppTheme.currentTextSecondary)
       }

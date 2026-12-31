@@ -13,6 +13,7 @@ function choices(items: string[]): string[] {
 
 @Component
 export struct SiteFilterSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   initial: SiteFilter = new SiteFilter();
   sites: SiteInfo[] = [];
   configs: SiteConfig[] = [];

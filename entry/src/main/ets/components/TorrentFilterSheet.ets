@@ -6,6 +6,7 @@ import { ActionLink } from './PageControls';
 
 @Component
 export struct TorrentFilterSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @State draft: TorrentFilter = new TorrentFilter();
   choices: TorrentChoices = new TorrentChoices([]);
   apply: (filter: TorrentFilter) => void = () => {};

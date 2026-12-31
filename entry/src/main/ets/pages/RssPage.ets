@@ -18,6 +18,7 @@ import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/
 @Entry
 @Component
 struct RssPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @State kind: RssKind = RssKind.Subscription;
   @State rows: RssEntry[] = [];
   @State loading: boolean = false;

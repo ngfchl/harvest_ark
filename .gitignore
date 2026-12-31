@@ -12,6 +12,7 @@
 /.cxx
 .DS_Store
 .sign/
+.zsign_cache/
 
 # 本机 DevEco SDK 插件链接
 /hvigor-ohos-plugin-link
@@ -21,12 +22,26 @@ certs/*.p12
 certs/*.p7b
 certs/*.cer
 certs/*.csr
+certs/*.mobileprovision
 *.p12
 *.p7b
 *.cer
 *.csr
+*.mobileprovision
+*.p8
 *.keystore
 *.jks
 .env
 .env.*
 !.env.example
+
+# ArkUI-X 原生构建产物与本机配置
+/.arkui-x/android/local.properties
+/.arkui-x/android/.gradle
+/.arkui-x/android/app/build
+/.arkui-x/ios/build
+/.arkui-x/ios/frameworks
+/.arkui-x/ios/arkui-x
+/.arkui-x/android/app/libs
+/.arkui-x/android/app/src/main/assets/arkui-x
+/.projectInfo

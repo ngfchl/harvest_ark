@@ -16,6 +16,7 @@ const LABELS: string[] = ['更新后端代码', '更新站点配置'];
 @Entry
 @Component
 struct UpdatePage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @State backend: UpdateLog = new UpdateLog();
   @State sites: UpdateLog = new UpdateLog();
   @State loading: boolean = false;

@@ -10,6 +10,7 @@ const MOVE_TASK = '种子迁移任务';
 
 @Component
 export struct ScheduleEditor {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   task: ScheduleTask | null = null;
   close: () => void = () => {};
   saved: () => void = () => {};

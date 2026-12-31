@@ -10,6 +10,7 @@ import { FormField, FormHeader, FormSwitch } from './FormControls';
 
 @Component
 export struct TrackerDomainSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   downloaders: Downloader[] = [];
   initialId: string = '';
   close: () => void = () => {};

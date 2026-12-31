@@ -13,6 +13,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 export struct SiteEditor {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   initial: SiteInfo | null = null;
   close: () => void = () => {};
   saved: () => void = () => {};

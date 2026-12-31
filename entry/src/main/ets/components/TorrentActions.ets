@@ -12,6 +12,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 export struct TorrentActions {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   targets: Torrent[] = [];
   deviceId: number = 0;
   deviceName: string = '';

@@ -8,6 +8,7 @@ import { ActionLink } from './PageControls';
 
 @Component
 export struct ChartSettings {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   initial: DashboardLayout = new DashboardLayout();
   close: () => void = () => {};
   saved: (layout: DashboardLayout) => void = () => {};

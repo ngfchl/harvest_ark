@@ -11,6 +11,7 @@ import { FormField, FormHeader, FormSelect, FormSwitch } from './FormControls';
 
 @Component
 export struct SiteTemplateSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   configs: SiteConfig[] = [];
   close: () => void = () => {};
   saved: () => void = () => {};

@@ -14,6 +14,7 @@ import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/
 @Entry
 @Component
 struct AccountsPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   private listScroller: ListScroller = new ListScroller();
   @State admin: boolean = false;
   @State users: User[] = [];

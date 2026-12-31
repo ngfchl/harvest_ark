@@ -11,6 +11,7 @@ import { FormHeader } from './FormControls';
 
 @Component
 struct ThemeChoices {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop label: string = '';
   @Prop values: string[] = [];
   @Prop selectedIndex: number = -1;

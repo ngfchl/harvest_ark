@@ -21,6 +21,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 struct AiChatBubble {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop question: string = '';
   @Prop answer: string = '';
   @Prop status: string = '';

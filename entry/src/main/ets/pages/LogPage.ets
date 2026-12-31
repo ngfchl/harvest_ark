@@ -1,10 +1,9 @@
-import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
-import { systemShare } from '@kit.ShareKit';
 import { API } from '../common/Api';
 import { AccessControl } from '../common/AccessControl';
 import { AppTheme } from '../common/AppTheme';
 import { Clipboard } from '../common/Clipboard';
+import { CrossPlatform } from '../common/CrossPlatform';
 import { Http, HttpError, HttpLineStream } from '../common/Http';
 import { Logger, LogLine } from '../common/Logger';
 import { SafeArea } from '../common/SafeArea';
@@ -18,6 +17,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 struct LogActionButton {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop label: string = '';
   @Prop selected: boolean = false;
   @Prop danger: boolean = false;
@@ -300,9 +300,7 @@ struct LogPage {
     try {
       const content = redactLog(this.rows.map(line => line.text).join('\n'));
       if (share) {
-        const data = new systemShare.SharedData({ utd: 'general.plain-text', content: content,
-          title: 'Harvest 日志', label: 'TEXT' });
-        await new systemShare.ShareController(data).show(this.getUIContext().getHostContext() as common.UIAbilityContext, {});
+        await CrossPlatform.shareText(content, 'Harvest 日志');
       } else {
         await Clipboard.copy(content);
         promptAction.showToast({ message: '已复制 ' + this.rows.length + ' 条日志' });

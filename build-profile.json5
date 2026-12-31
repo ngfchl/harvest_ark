@@ -4,8 +4,9 @@
       {
         "name": "default",
         "signingConfig": "default",
-        "compatibleSdkVersion": "5.0.5(17)",
+        "compatibleSdkVersion": "26.0.1",
         "runtimeOS": "HarmonyOS",
+        "targetSdkVersion": "26.0.1",
         "buildOption": {
           "strictMode": {
             "caseSensitiveCheck": true,
@@ -16,8 +17,9 @@
       {
         "name": "release",
         "signingConfig": "release",
-        "compatibleSdkVersion": "5.0.5(17)",
+        "compatibleSdkVersion": "26.0.1",
         "runtimeOS": "HarmonyOS",
+        "targetSdkVersion": "26.0.1",
         "buildOption": {
           "strictMode": {
             "caseSensitiveCheck": true,

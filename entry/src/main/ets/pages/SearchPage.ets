@@ -20,6 +20,7 @@ enum SearchPanel { Settings, Filters, Messages, Push, Media }
 @Entry
 @Component
 struct SearchPage {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @State ready: boolean = false;
   @State resourceMode: boolean = false;
   @State mediaInput: string = '';

@@ -8,6 +8,7 @@ import { ActionLink } from './PageControls';
 
 @Component
 export struct MediaPoster {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   @Prop @Watch('reset') url: string = '';
   @Prop @Watch('reset') cookie: string = '';
   @Prop @Watch('reset') douban: boolean = false;

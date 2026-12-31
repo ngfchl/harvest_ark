@@ -1,6 +1,1 @@
-import { appTasks } from '@ohos/hvigor-ohos-plugin';
-
-export default {
-  system: appTasks,
-  dependencies: []
-};
+export { AppTasksForArkUIX } from '@ohos/hvigor-ohos-arkui-x-plugin';

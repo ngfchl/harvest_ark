@@ -13,6 +13,7 @@ import { FormHeader, FormSelect } from './FormControls';
 
 @Component
 export struct SiteBatchSheet {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   all: SiteInfo[] = [];
   filtered: SiteInfo[] = [];
   sorting: boolean = false;

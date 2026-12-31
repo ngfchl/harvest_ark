@@ -17,6 +17,7 @@ type JsonMap = Record<string, Object>;
 
 @Component
 export struct DashboardTools {
+  @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
   close: () => void = () => {};
   changed: () => void = () => {};
   @State busy: boolean = false;

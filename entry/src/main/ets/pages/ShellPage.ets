@@ -77,13 +77,6 @@ export struct ShellPage {
   private serial: number = 0;
   @StorageLink('shellTab') @Watch('tabChanged') currentIndex: number = 2; // 默认进入仪表盘
   private titles: string[] = ['资讯', '站点', '仪表', '下载', '任务'];
-  private subtitles: string[] = [
-    '跟踪最新动态与公告',
-    '维护站点配置与状态',
-    '查看关键运行指标',
-    '管理下载器与传输任务',
-    '处理自动化与后台任务'
-  ];
   private navItems: NavItem[] = [
     new NavItem('资讯', $r('app.media.nav_news_mask')),
     new NavItem('站点', $r('app.media.nav_sites_mask')),
@@ -444,18 +437,13 @@ export struct ShellPage {
         // 顶部栏
         Row() {
           MenuToggle({ open: this.navigationOpen(), action: () => this.toggleNavigation() })
-          Column() {
-            Text(this.titles[this.currentIndex])
-              .fontSize(22)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(AppTheme.currentTextPrimary)
-            Text(this.subtitles[this.currentIndex])
-              .fontSize(12).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              .fontColor(AppTheme.currentTextMuted)
-              .margin({ top: 3 })
-          }
-          .alignItems(HorizontalAlign.Start)
-          .layoutWeight(1)
+          Text(this.titles[this.currentIndex])
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppTheme.currentTextPrimary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
 
           // 通知按钮（带红点）
           Stack({ alignContent: Alignment.TopEnd }) {

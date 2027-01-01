@@ -210,17 +210,13 @@ struct NoticePage {
           .onClick(() => router.back())
           .type(ButtonType.Normal)
           .borderRadius(AppTheme.radiusButton)
-          Column({ space: 2 }) {
-          Text('通知历史')
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppTheme.currentTextPrimary)
-          Text(this.unreadCount > 0 ? `${this.unreadCount} 条未读` : '所有通知已读')
-            .fontSize(11)
-            .fontColor(AppTheme.currentTextMuted)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
+        Text('通知历史')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(AppTheme.currentTextPrimary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
         if (this.notices.length > 0) {
           Button('清空')
             .fontSize(12)
@@ -251,7 +247,8 @@ struct NoticePage {
       .padding({ left: 12, right: 12, top: SafeArea.topPadding, bottom: 6 })
 
       Row({ space: 8 }) {
-        Text(`${this.filteredNotices().length}/${this.notices.length} 条通知`)
+        Text(`${this.filteredNotices().length}/${this.notices.length} 条通知` +
+          (this.unreadCount > 0 ? ` · ${this.unreadCount} 条未读` : ''))
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppTheme.currentTextPrimary)

@@ -1,6 +1,12 @@
 package com.harvest.ark;
 
+import android.Manifest;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Build;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import java.util.Collections;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -32,6 +38,9 @@ public class EntryEntryAbilityActivity extends StageActivity {
     private long dismissStarted = -1L;
     private boolean destroyed = false;
 
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 4102;
+    private volatile boolean notificationPermissionPending = false;
+    private HarvestPlatformPlugin platformPlugin;
     private boolean appDarkBars = false;
     private int appBarColor = Color.rgb(248, 250, 252);
 
@@ -95,6 +104,14 @@ public class EntryEntryAbilityActivity extends StageActivity {
         } else {
             window.getDecorView().setBackgroundColor(barColor);
         }
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS |
+                WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION |
+                WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
         window.setStatusBarColor(barColor);
         window.setNavigationBarColor(barColor);
         int flags = window.getDecorView().getSystemUiVisibility();
@@ -103,6 +120,10 @@ public class EntryEntryAbilityActivity extends StageActivity {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         window.getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= 30 && window.getInsetsController() != null) {
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            window.getInsetsController().setSystemBarsAppearance(darkTheme ? 0 : mask, mask);
+        }
     }
 
     public void onArkUiReady() {
@@ -169,9 +190,41 @@ public class EntryEntryAbilityActivity extends StageActivity {
         applySystemBars();
     }
 
+    public boolean isNotificationPermissionPending() {
+        return notificationPermissionPending;
+    }
+
+    public void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33 || notificationPermissionPending) return;
+        notificationPermissionPending = true;
+        runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                NOTIFICATION_PERMISSION_REQUEST));
+    }
+
+    @Override
+    public synchronized void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        if (requestCode == NOTIFICATION_PERMISSION_REQUEST) {
+            notificationPermissionPending = false;
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+    }
+
+    private void notifySystemTheme() {
+        if (platformPlugin != null) platformPlugin.sendMessage(Collections.singletonMap("event", "systemThemeChange"));
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        notifySystemTheme();
+        applySystemBars();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        notifySystemTheme();
         applySystemBars();
     }
 
@@ -186,7 +239,8 @@ public class EntryEntryAbilityActivity extends StageActivity {
         Log.i("Harvest", "EntryEntryAbilityActivity");
         setInstanceName("com.harvest.ark:entry:EntryAbility:");
         BridgeManager.getInstance().registerBridgePlugin("harvest_secure", new HarvestPlatformPlugin(this, "harvest_secure"));
-        BridgeManager.getInstance().registerBridgePlugin("harvest_platform", new HarvestPlatformPlugin(this, "harvest_platform"));
+        platformPlugin = new HarvestPlatformPlugin(this, "harvest_platform");
+        BridgeManager.getInstance().registerBridgePlugin("harvest_platform", platformPlugin);
         super.onCreate(savedInstanceState);
         installLaunchOverlay();
         applySystemBars();

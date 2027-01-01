@@ -1,6 +1,18 @@
 package com.harvest.ark;
 
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
+import org.json.JSONObject;
 import android.graphics.Color;
 import android.view.View;
 import android.content.Intent;
@@ -80,6 +92,81 @@ public class HarvestPlatformPlugin extends BridgePlugin {
         if (cookiePlugin == null) cookiePlugin = new WebCookiePlugin(context);
         int result = cookiePlugin.configCookieSync(url, value, false, true);
         if (result != 0) throw new IllegalStateException("Unable to set site cookie");
+        return "ok";
+    }
+
+    private static final String NOTICE_CHANNEL = "harvest_notices";
+
+    private NotificationManager notifications() {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(NOTICE_CHANNEL, "站点通知", NotificationManager.IMPORTANCE_DEFAULT));
+        return manager;
+    }
+
+    public String notificationStatus() {
+        if (context instanceof EntryEntryAbilityActivity &&
+                ((EntryEntryAbilityActivity) context).isNotificationPermissionPending()) {
+            return "pending";
+        }
+        NotificationManager manager = notifications();
+        boolean granted = manager.areNotificationsEnabled() &&
+                manager.getNotificationChannel(NOTICE_CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
+        return granted ? "granted" : "denied";
+    }
+
+    public String notificationRequest() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                context instanceof EntryEntryAbilityActivity) {
+            ((EntryEntryAbilityActivity) context).requestNotificationPermission();
+            return "pending";
+        }
+        return notificationStatus();
+    }
+
+    public String notificationDeliver(String payload) {
+        if (!"granted".equals(notificationStatus())) return "error";
+        try {
+            JSONObject item = new JSONObject(payload);
+            int id = Integer.parseInt(item.getString("id"));
+            Intent intent = new Intent(context, EntryEntryAbilityActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent open = PendingIntent.getActivity(context, id, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            String body = item.getString("content");
+            Notification notification = new Notification.Builder(context, NOTICE_CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(item.getString("title"))
+                    .setContentText(body)
+                    .setStyle(new Notification.BigTextStyle().bigText(body))
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build();
+            notifications().notify(id, notification);
+            return "ok";
+        } catch (Exception error) {
+            return "error";
+        }
+    }
+
+    public String notificationCancel(String id) {
+        notifications().cancel(Integer.parseInt(id));
+        return "ok";
+    }
+
+    public String notificationClear() {
+        notifications().cancelAll();
+        return "ok";
+    }
+
+    public String systemTheme() {
+        int mode = context.getApplicationContext().getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES ? "dark" : "light";
+    }
+
+    public String showToast(String message) {
+        new Handler(Looper.getMainLooper()).post(() ->
+                Toast.makeText(context.getApplicationContext(), message, Toast.LENGTH_LONG).show());
         return "ok";
     }
 

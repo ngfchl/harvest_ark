@@ -1,4 +1,5 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { CrossPlatform } from '../common/CrossPlatform';
 import { AccessControl } from '../common/AccessControl';
 import { ThemeMode, readThemeMode, resolveDark } from '../model/ThemeMode';
 import { ThemeScheme, ThemeColorOverrides, normalizeThemeScheme, readThemeOverrides,
@@ -101,6 +102,7 @@ export class AppState {
     this.themeContext = context;
     this.theme = await ThemeState.load();
     this.systemDark = context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    await this.refreshSystemTheme();
     AppStorage.setOrCreate('systemDark', this.systemDark);
     this.applyThemeColorMode();
     const saved = await Prefs.getGlobalJson<Record<string, Object>>(StorageKeys.authState);
@@ -458,18 +460,33 @@ export class AppState {
     }
   }
 
+  async refreshSystemTheme(): Promise<void> {
+    try {
+      const native = await CrossPlatform.systemTheme();
+      if (native === 'dark' || native === 'light') this.updateSystemTheme(native === 'dark');
+    } catch {}
+  }
+
   onThemeConfigurationChanged(colorMode: ConfigurationConstant.ColorMode | undefined): void {
+    if (CrossPlatform.hasNativeBridge()) {
+      this.refreshSystemTheme();
+      return;
+    }
     if (this.theme.mode !== 'system' || colorMode === undefined ||
       colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) return;
-    const dark = colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    this.updateSystemTheme(colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+  }
+
+  private updateSystemTheme(dark: boolean): void {
     this.systemDark = dark;
     AppStorage.setOrCreate('systemDark', dark);
-    if (this.theme.dark === dark) return;
+    if (this.theme.mode !== 'system' || this.theme.dark === dark) return;
     this.theme.dark = dark;
     AppStorage.setOrCreate('themeRevision', Date.now());
   }
 
   async setTheme(theme: ThemeState): Promise<void> {
+    await this.refreshSystemTheme();
     await theme.save();
     this.theme = theme;
     this.applyThemeColorMode();

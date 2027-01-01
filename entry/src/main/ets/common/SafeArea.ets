@@ -48,7 +48,7 @@ export class SafeArea {
     return SafeArea.windowHeight >= SafeArea.fullWindowHeight - 1 ? SafeArea.keyboardHeight : 0;
   }
 
-  static configureKeyboard(context: UIContext): void {
+  static configureKeyboard(context: UIContext, onSystemThemeChange: () => void): void {
     try {
       context.setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     } catch {}
@@ -56,6 +56,7 @@ export class SafeArea {
     SafeArea.keyboardListening = true;
     CrossPlatform.listenNativeEvents((event: string) => {
       if (event === 'keyboardChange') SafeArea.refreshNativeInsets().catch(() => {});
+      if (event === 'systemThemeChange') onSystemThemeChange();
     });
   }
 

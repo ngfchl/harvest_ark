@@ -42,7 +42,7 @@ struct Index {
     this.launchedAt = Date.now();
     this.launchProgress = 8;
     this.startLaunchProgress();
-    SafeArea.configureKeyboard(this.getUIContext());
+    SafeArea.configureKeyboard(this.getUIContext(), () => AppState.I.refreshSystemTheme());
     this.init();
   }
 
@@ -52,6 +52,7 @@ struct Index {
 
   onPageShow(): void {
     this.visible = true;
+    AppState.I.refreshSystemTheme();
     this.openNotice();
   }
 
@@ -216,7 +217,11 @@ struct Index {
       }.width('100%').height('100%').padding({ bottom: SafeArea.keyboardInset })
       .onAreaChange((_, area) => this.onAreaChanged(area))
     } else {
-      LoginPage()
+      Column() {
+        ForEach([this.themeRevision], (revision: number) => {
+          LoginPage()
+        }, (revision: number) => String(revision))
+      }.width('100%').height('100%')
         .padding({ bottom: SafeArea.keyboardInset })
         .onAreaChange((_, area) => this.onAreaChanged(area))
     }

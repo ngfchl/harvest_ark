@@ -93,8 +93,20 @@ export class CrossPlatform {
     });
   }
 
+  static async systemTheme(): Promise<string> {
+    if (!CrossPlatform.hasNativeBridge()) return '';
+    const value = await CrossPlatform.requirePlatform().callMethod('systemTheme');
+    return value === 'dark' || value === 'light' ? value : '';
+  }
+
+  static async showAndroidToast(message: string): Promise<boolean> {
+    if (await CrossPlatform.platformName() !== '安卓') return false;
+    const result = await CrossPlatform.requirePlatform().callMethod('showToast', message);
+    return result === 'ok';
+  }
+
   static async notificationPermission(request: boolean = false): Promise<boolean> {
-    if (await CrossPlatform.platformName() !== 'Apple') return false;
+    if (!CrossPlatform.hasNativeBridge()) return false;
     const bridge = CrossPlatform.requirePlatform();
     if (request) await bridge.callMethod('notificationRequest');
     for (let attempt = 0; attempt < (request ? 300 : 5); attempt++) {
@@ -112,13 +124,13 @@ export class CrossPlatform {
   }
 
   static async cancelNotification(id: string): Promise<void> {
-    if (await CrossPlatform.platformName() === 'Apple') {
+    if (CrossPlatform.hasNativeBridge()) {
       await CrossPlatform.requirePlatform().callMethod('notificationCancel', id);
     }
   }
 
   static async clearNotifications(): Promise<void> {
-    if (await CrossPlatform.platformName() === 'Apple') {
+    if (CrossPlatform.hasNativeBridge()) {
       await CrossPlatform.requirePlatform().callMethod('notificationClear');
     }
   }

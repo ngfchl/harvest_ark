@@ -141,6 +141,7 @@ static BOOL harvestAppDarkBars = YES;
     if ([name isEqualToString:@"remove"] && p.count >= 1) return [self remove:p[0]];
     if ([name isEqualToString:@"webCookieSet"] && p.count >= 2) return [self webCookieSet:p[0] value:p[1]];
     if ([name isEqualToString:@"platformName"]) return @"Apple";
+    if ([name isEqualToString:@"systemTheme"]) return [self systemTheme];
     if ([name isEqualToString:@"windowMetrics"]) return [self windowMetrics];
     if ([name isEqualToString:@"appReady"]) {
         [EntryEntryAbilityViewController harvestNotifyAppReady];
@@ -228,6 +229,16 @@ static BOOL harvestAppDarkBars = YES;
     if ([NSThread isMainThread]) writeCookie();
     else dispatch_sync(dispatch_get_main_queue(), writeCookie);
     return @"ok";
+}
+
+- (NSString *)systemTheme {
+    __block NSString *theme = @"light";
+    dispatch_block_t readTheme = ^{
+        theme = UIScreen.mainScreen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? @"dark" : @"light";
+    };
+    if ([NSThread isMainThread]) readTheme();
+    else dispatch_sync(dispatch_get_main_queue(), readTheme);
+    return theme;
 }
 
 - (NSString *)windowMetrics {

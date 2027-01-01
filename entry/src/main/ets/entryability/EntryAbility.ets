@@ -3,6 +3,8 @@ import hilog from '@ohos.hilog';
 import UIAbility from '@ohos.app.ability.UIAbility';
 import Want from '@ohos.app.ability.Want';
 import window from '@ohos.window';
+import { Configuration } from '@kit.AbilityKit';
+import { AppState } from '../state/AppState';
 import { SafeArea } from '../common/SafeArea';
 
 export default class EntryAbility extends UIAbility {
@@ -32,7 +34,12 @@ export default class EntryAbility extends UIAbility {
     hilog.info(0x0000, 'HarvestEntry', '%{public}s', 'Ability onWindowStageDestroy');
   }
 
+  onConfigurationUpdate(newConfig: Configuration): void {
+    AppState.I.onThemeConfigurationChanged(newConfig.colorMode);
+  }
+
   onForeground() {
+    AppState.I.refreshSystemTheme();
     AppStorage.setOrCreate('appForeground', true);
     hilog.info(0x0000, 'HarvestEntry', '%{public}s', 'Ability onForeground');
   }

@@ -23,6 +23,13 @@ static __weak EntryEntryAbilityViewController *harvestCurrentEntryController = n
     if (self.harvestViewDidAppear) self.harvestViewDidAppear();
 }
 
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (self.traitCollection.userInterfaceStyle != previousTraitCollection.userInterfaceStyle) {
+        [self.platformPlugin sendMessage:@{ @"event": @"systemThemeChange" }];
+    }
+}
+
 - (BOOL)harvestContentHasRendered {
     UIView *view = [self getWindowView];
     if (!view) view = self.view;

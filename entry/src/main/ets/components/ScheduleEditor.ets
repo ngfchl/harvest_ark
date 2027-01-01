@@ -4,6 +4,7 @@ import { AppTheme } from '../common/AppTheme';
 import { SafeArea } from '../common/SafeArea';
 import { ScheduleTask, CrontabItem, Downloader } from '../model/Models';
 import { MigrationParameters, taskJsonArray, taskJsonObject } from '../model/TaskParameters';
+import { CronEditor } from './CronEditor';
 import { FormField, FormHeader, FormSelect, FormSwitch } from './FormControls';
 
 const MOVE_TASK = '种子迁移任务';
@@ -273,21 +274,9 @@ export struct ScheduleEditor {
                   if (!this.downloaders.length) this.loadDownloaders();
                 }
               } })
-            FormField({ label: '执行时间 · Cron', value: this.expression, hint: '分 时 日 月 星期',
+            FormField({ label: 'Cron 表达式', value: this.expression, hint: '分 时 日 月 星期',
               change: (text: string) => this.expression = text })
-            Row({ space: 8 }) {
-              Button('每小时').fontSize(12).height(44).layoutWeight(1).onClick(() => this.expression = '0 * * * *')
-                .type(ButtonType.Normal)
-                .borderRadius(AppTheme.radiusButton)
-                Button('每日零点').fontSize(12).height(44).layoutWeight(1).onClick(() => this.expression = '0 0 * * *')
-                  .type(ButtonType.Normal)
-                  .borderRadius(AppTheme.radiusButton)
-                Button('工作日 8 点').fontSize(12).height(44).layoutWeight(1).onClick(() => this.expression = '0 8 * * 1-5')
-                  .type(ButtonType.Normal)
-                  .borderRadius(AppTheme.radiusButton)
-            }
-            Text('分 时 日 月 星期，支持 *、范围、逗号列表和步长，如 */15 * * * *。')
-              .fontSize(12).fontColor(AppTheme.currentTextMuted)
+            CronEditor({ expression: this.expression, change: value => this.expression = value })
             FormField({ label: '任务描述', value: this.draft.description, hint: '选填',
               change: (text: string) => this.draft.description = text })
             if (this.isMove()) this.migration()

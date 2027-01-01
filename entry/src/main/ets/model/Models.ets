@@ -469,27 +469,45 @@ export class CrontabItem {
   }
 
   get readableExpress(): string {
-    if (/[^\d* ]/.test(this.expression)) {
-      return this.expression;
-    }
-    const parts: string[] = [];
-    if (this.minute !== '*') {
-      parts.push(`第 ${this.minute} 分钟`);
-    }
-    if (this.hour !== '*') {
-      parts.push(`第 ${this.hour} 小时`);
-    }
-    if (this.dayOfMonth !== '*') {
-      parts.push(`每月 ${this.dayOfMonth} 号`);
-    }
-    if (this.monthOfYear !== '*') {
-      parts.push(`${this.monthOfYear} 月`);
-    }
-    if (this.dayOfWeek !== '*') {
-      parts.push(`星期 ${this.dayOfWeek}`);
-    }
-    return parts.length === 0 ? '每分钟执行' : parts.join('，');
+    return describeCron(this.expression);
   }
+}
+
+export function describeCron(input: string): string {
+  const fields = input.trim().split(/\s+/);
+  if (fields.length !== 5) return 'Cron 表达式无效';
+  const minute = fields[0];
+  const hour = fields[1];
+  const day = fields[2];
+  const month = fields[3];
+  const weekday = fields[4];
+  const number = (value: string): number => /^\d+$/.test(value) ? Number(value) : -1;
+  const m = number(minute);
+  const h = number(hour);
+  if (minute === '*' && hour === '*' && day === '*' && month === '*' && weekday === '*') return '每分钟运行';
+  const stepMinute = /^\*\/(\d+)$/.exec(minute);
+  if (stepMinute && hour === '*' && day === '*' && month === '*' && weekday === '*') {
+    return '每隔 ' + stepMinute[1] + ' 分钟运行';
+  }
+  if (m >= 0 && hour === '*' && day === '*' && month === '*' && weekday === '*') {
+    return m === 0 ? '每小时整点运行' : '每小时第 ' + m + ' 分钟运行';
+  }
+  const stepHour = m >= 0 ? /^\*\/(\d+)$/.exec(hour) : null;
+  if (m >= 0 && stepHour && day === '*' && month === '*' && weekday === '*') {
+    return '每隔 ' + stepHour[1] + ' 小时运行' + (m ? '，第 ' + m + ' 分钟' : '，整点');
+  }
+  if (m >= 0 && h >= 0 && day === '*' && month === '*') {
+    const time = h + ' 点' + (m ? ' ' + m + ' 分' : '整');
+    if (weekday === '*') return '每天 ' + time + '运行';
+    if (weekday === '1-5') return '工作日 ' + time + '运行';
+    const names: string[] = ['日', '一', '二', '三', '四', '五', '六', '日'];
+    const week = number(weekday);
+    if (week >= 0 && week <= 7) return '每周' + names[week] + ' ' + time + '运行';
+  }
+  if (m >= 0 && h >= 0 && /^\d+$/.test(day) && month === '*' && weekday === '*') {
+    return '每月 ' + Number(day) + ' 日 ' + h + ' 点' + (m ? ' ' + m + ' 分' : '整') + '运行';
+  }
+  return '按 Cron 表达式运行 · ' + fields.join(' ');
 }
 
 /** 任务执行记录，对应 modules/task/model/task_result.dart */

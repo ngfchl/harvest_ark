@@ -256,7 +256,7 @@ export struct MediaDetailSheet {
         this.current.kind === 'season' ? '搜索本季资源' : this.current.kind === 'episode' ? '搜索本集资源' : '搜索资源')
         .width('100%').height(44).backgroundColor(AppTheme.currentAccent).onClick(() => {
           if (this.current.kind === 'person') this.find(this.current.title);
-          else this.search(this.current.keyword);
+          else this.search(this.current.resourceKeyword);
         })
         .type(ButtonType.Normal)
         .borderRadius(AppTheme.radiusButton)

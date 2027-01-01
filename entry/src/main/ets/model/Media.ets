@@ -58,6 +58,7 @@ export class MediaSummary {
   seriesTitle: string = '';
   season: number = -1;
   episode: number = -1;
+  imdbId: string = '';
 
   static tmdb(item: MediaItem, kind: string = ''): MediaSummary {
     const media = new MediaSummary();
@@ -69,6 +70,7 @@ export class MediaSummary {
     media.date = item.date;
     media.rating = item.rating > 0 ? item.rating.toFixed(1) : '';
     media.overview = item.overview;
+    media.imdbId = item.imdbId;
     media.department = item.department;
     if (media.kind === 'person') {
       media.knownFor = uniqueMedia(item.knownFor.filter(work => work.mediaType !== 'person')
@@ -88,6 +90,7 @@ export class MediaSummary {
     media.date = item.year;
     media.rating = Number(item.rating) > 0 ? item.rating : '';
     media.overview = item.subtitle;
+    media.imdbId = item.imdbId;
     return media;
   }
 
@@ -104,6 +107,12 @@ export class MediaSummary {
     if (this.season < 0) return this.title;
     const ep = this.episode >= 0 ? 'E' + String(this.episode).padStart(2, '0') : '';
     return `${this.seriesTitle} S${String(this.season).padStart(2, '0')}${ep}`;
+  }
+
+  get resourceKeyword(): string {
+    const match = /tt\d+/i.exec(this.imdbId);
+    const imdb = match ? match[0] : this.imdbId.trim();
+    return imdb && !this.keyword.toLowerCase().includes(imdb.toLowerCase()) ? this.keyword + '||' + imdb : this.keyword;
   }
 
   get endpoint(): string {
@@ -173,6 +182,7 @@ export class MediaDetails {
   duration: string = '';
   summary: string = '';
   tagline: string = '';
+  imdbId: string = '';
   poster: string = '';
   department: string = '';
   birthday: string = '';
@@ -194,6 +204,7 @@ export class MediaDetails {
     detail.creators = names(row['directors']) || names(row['created_by']);
     detail.cast = names(row['actors']);
     detail.tagline = text(row, ['tagline']);
+    detail.imdbId = text(row, ['imdb_id', 'imdbId', 'imdb', 'imdbID']) || text(mapOf(row['external_ids']), ['imdb_id', 'imdbId', 'imdb']);
     detail.summary = text(row, ['intro', 'overview', 'biography']) || names(row['description']);
     detail.poster = media.source === '豆瓣' ? doubanPoster(row) :
       ImageProxy.tmdbImageUrl(text(row, ['poster_path', 'profile_path', 'still_path']));
@@ -216,6 +227,7 @@ export class MediaDetails {
         works.map(item => MediaSummary.douban(DoubanItem.fromSearch(item))) :
         MediaItem.fromList(works).filter(item => item.mediaType !== 'person').map(item => MediaSummary.tmdb(item))));
     }
+    if (detail.imdbId) media.imdbId = detail.imdbId;
     return detail;
   }
 }

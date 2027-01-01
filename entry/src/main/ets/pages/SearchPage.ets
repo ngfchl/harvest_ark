@@ -10,7 +10,8 @@ import { PushTorrentSheet } from '../components/PushTorrentSheet';
 import { ResourceFilterSheet, SearchChip, SearchSettingsSheet, SheetHeader } from '../components/SearchSheets';
 import { formatSize, LoadingView } from '../components/Widgets';
 import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
-import { DoubanItem, MediaItem, SiteInfo } from '../model/Models';
+import { DoubanItem, MediaItem, ModelsSafe, SiteInfo } from '../model/Models';
+import { MediaDetails } from '../model/Media';
 import { SiteConfig } from '../model/SiteConfig';
 import { resolveResourceDetail } from '../model/ResourceLink';
 import { ResourceFilter, SearchEvent, SearchSettings, SearchTorrent, searchRows, SORT_FIELDS, defaultSortAscending } from '../model/SearchModels';
@@ -352,14 +353,35 @@ struct SearchPage {
       this.selectedKeys.filter(value => value !== key) : this.selectedKeys.concat([key]);
   }
 
-  private openSearchMedia(item: MediaSummary): void {
+  private async openSearchMedia(item: MediaSummary): Promise<void> {
     if (item.kind === 'person') {
       this.detail = item;
       this.openPanel(SearchPanel.Media);
-    } else {
-      this.resourceMode = true;
-      this.submit(item.title);
+      return;
     }
+    let target = item;
+    if (!target.imdbId && target.endpoint) {
+      try {
+        const raw = await Http.get<Record<string, Object>>(target.endpoint);
+        if (this.disposed) return;
+        MediaDetails.fromJson(raw, target);
+      } catch {
+        // IMDb 读取失败时继续使用标题搜索。
+      }
+    }
+    if (!target.imdbId && target.source === 'TMDB' && ['movie', 'tv', 'season', 'episode'].includes(target.kind) && target.id) {
+      try {
+        const mediaType = target.kind === 'tv' ? 'tv' : 'movie';
+        const raw = await Http.get<Record<string, Object>>(API.TMDB_EXTERNAL_IDS,
+          { 'media_type': mediaType, 'id': target.id });
+        if (this.disposed) return;
+        target.imdbId = ModelsSafe.str(raw, ['imdb_id', 'imdbId', 'imdb']);
+      } catch {
+        // 部分条目没有 IMDb ID，继续按标题搜索。
+      }
+    }
+    this.resourceMode = true;
+    this.submit(target.resourceKeyword);
   }
 
   private pushSingle(item: SearchTorrent): void {
@@ -420,7 +442,7 @@ struct SearchPage {
     }
     const site = item.siteFor(this.sites);
     this.getUIContext().getRouter().pushUrl({ url: 'pages/SiteBrowserPage',
-      params: { 'url': address, 'name': item.title, 'siteId': site?.site || item.siteId,
+      params: { 'url': address, 'name': item.title, 'siteId': site?.site || item.siteId, 'siteNumericId': site?.id ?? 0, 'siteRecord': site ? site.toJson() : new Map<string, Object>(),
         'cookie': site?.cookie || item.cookie, 'localStorage': site?.localStorage || '',
         'userAgent': site?.userAgent || '' } as Record<string, Object> });
   }
@@ -460,10 +482,9 @@ struct SearchPage {
           this.submit(name);
         },
         media: this.detail, close: () => this.panelVisible = false,
-        search: (keyword: string) => {
+        search: (_keyword: string) => {
           this.panelVisible = false;
-          this.resourceMode = true;
-          this.submit(keyword);
+          this.openSearchMedia(this.detail);
         }
       })
     } else if (this.panel === SearchPanel.Push) {
@@ -583,8 +604,7 @@ struct SearchPage {
               this.detail = item;
               this.openPanel(SearchPanel.Media);
             } else {
-              this.resourceMode = true;
-              this.submit(item.title);
+              this.openSearchMedia(item);
             }
           })
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)

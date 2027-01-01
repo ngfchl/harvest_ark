@@ -631,6 +631,7 @@ export class MediaItem {
   overview: string = '';
   rating: number = 0;
   date: string = '';
+  imdbId: string = '';
 
   knownFor: MediaItem[] = [];
   department: string = '';
@@ -649,6 +650,7 @@ export class MediaItem {
       m.department = String(item['known_for_department'] || item['department'] || '');
       m.rating = parseNumeric(item['rating'] || item['vote_average']);
       m.date = String(item['date'] || item['release_date'] || item['first_air_date'] || item['air_date'] || '');
+      m.imdbId = String(item['imdb_id'] || item['imdbId'] || item['imdb'] || item['imdbID'] || '').trim();
       if (includeWorks && m.mediaType === 'person') m.knownFor = MediaItem.fromList(item['known_for'], false);
       return m;
     });
@@ -728,6 +730,7 @@ export class DoubanItem {
   rating: string = '';
   subtitle: string = '';
   year: string = '';
+  imdbId: string = '';
 
   static fromSearch(json: Record<string, Object>): DoubanItem {
     const target = (json['target'] ?? json) as Record<string, Object>;
@@ -740,6 +743,7 @@ export class DoubanItem {
     item.poster = String(target['cover_url'] || item.poster || target['avatar_url'] || '');
     item.cookie = ModelsSafe.str(json, ['cookie']) || ModelsSafe.str(target, ['cookie']) || item.cookie;
     item.subtitle = item.subtitle || String(target['abstract'] ?? json['type_name'] ?? '');
+    item.imdbId = ModelsSafe.str(target, ['imdb_id', 'imdbId', 'imdb']) || ModelsSafe.str(json, ['imdb_id', 'imdbId', 'imdb']);
     return item;
   }
 
@@ -786,6 +790,7 @@ export class DoubanItem {
     d.year = String(json['year'] ?? json['release_date'] ?? '');
     d.cookie = ModelsSafe.str(json, ['cookie']);
     d.subtitle = String(json['card_subtitle'] ?? '');
+    d.imdbId = ModelsSafe.str(json, ['imdb_id', 'imdbId', 'imdb']);
     return d;
   }
 

@@ -158,6 +158,7 @@ export class API {
   static readonly TMDB_AIRING_TODAY = '/api/tmdb/airing_today/tvs';
   static readonly TMDB_MOVIE = '/api/tmdb/movie';
   static readonly TMDB_TV = '/api/tmdb/tv';
+  static readonly TMDB_EXTERNAL_IDS = '/api/tmdb/external_ids';
   static readonly TMDB_PERSON = '/api/tmdb/person';
 
   // AI 管理

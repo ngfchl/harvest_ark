@@ -38,6 +38,7 @@ export struct TorrentActions {
       if (action === 'category') draft.value = this.targets[0].category;
       if (action === 'auto') draft.enabled = !this.targets[0].autoManagement;
       if (action === 'force') draft.enabled = !this.targets[0].forceStart;
+      if (action === 'tracker') draft.oldTracker = this.targets[0].tracker;
     }
     this.draft = draft;
   }
@@ -57,12 +58,12 @@ export struct TorrentActions {
       const ids = targetIds(this.targets, this.tr);
       const body = this.draft.payload(ids, this.tr);
       if (ids.length !== this.targets.length || !this.valid()) throw new Error('目标已变化，请返回列表重新选择');
-      const destructive = action === 'delete' || action === 'tracker';
+      const destructive = action === 'delete' || action === 'tracker' || action === 'batch_tracker';
       const title = action === 'delete' && this.draft.enabled ? '删除种子及文件' : TORRENT_ACTIONS[action];
       if (!await confirmAction(this.getUIContext(), '确认' + title,
         this.draft.summary(this.tr) + '\n' + this.scope(), destructive) || !this.alive) return;
       if (!this.valid()) throw new Error('列表已变化，请重新选择');
-      const result = action === 'tracker' ?
+      const result = ['tracker', 'batch_tracker'].includes(action) ?
         await Http.put<JsonMap>(API.DOWNLOADER_REPLACE_TRACKERS + this.deviceId, body) :
         await Http.post<JsonMap>(API.DOWNLOADER_CONTROL + this.deviceId, body);
       const message = checkTorrentResult(result, action, ids.length);
@@ -103,11 +104,21 @@ export struct TorrentActions {
         FormField({ label: '做种时长（分钟）', value: this.draft.minutes, change: v => this.draft.minutes = v })
         FormField({ label: '非活跃做种时长（分钟）', value: this.draft.inactive, change: v => this.draft.inactive = v })
       }
-    } else if (this.draft.action === 'tracker') {
-      Text('将选中种子的所有 Tracker 替换为下方地址，可能移除原有备用地址。')
+    } else if (this.draft.action === 'tracker' || this.draft.action === 'batch_tracker') {
+      Text(this.draft.action === 'tracker' ?
+        '仅替换当前种子中与旧地址匹配的 Tracker，其他 Tracker 保持不变。' :
+        '将选中种子的全部 Tracker 替换为下方地址，可能移除原有备用地址。')
         .fontSize(13).fontColor(AppTheme.danger)
+      if (this.draft.action === 'tracker') {
+        FormField({ label: '旧 Tracker 地址', hint: '当前种子的 announce 地址', value: this.draft.oldTracker,
+          change: v => this.draft.oldTracker = v })
+      }
       FormField({ label: '新 Tracker 地址', hint: 'https://…/announce', value: this.draft.value,
-        type: InputType.Password, change: v => this.draft.value = v })
+        change: v => this.draft.value = v })
+      if (this.draft.action === 'batch_tracker') {
+        Text('批量范围为 ' + this.targets.length + ' 个已选种子。').fontSize(12)
+          .fontColor(AppTheme.currentTextSecondary)
+      }
     }
   }
 
@@ -120,15 +131,21 @@ export struct TorrentActions {
         Column({ space: 12 }) {
           if (!this.draft.action) {
             Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(10) } }) {
-              ForEach(torrentActions(this.tr), (action: string) => {
-                ActionLink({ label: TORRENT_ACTIONS[action], inline: true, danger: action === 'delete',
-                  action: () => this.choose(action) })
+              ForEach(torrentActions(this.tr).filter(action => action !== 'batch_tracker'), (action: string) => {
+                if (action !== 'tracker' || this.targets.length === 1) {
+                  ActionLink({ label: TORRENT_ACTIONS[action], inline: true, danger: action === 'delete',
+                    action: () => this.choose(action) })
+                }
               }, (action: string) => action)
+              if (this.targets.length > 1) {
+                ActionLink({ label: TORRENT_ACTIONS['batch_tracker'], inline: true,
+                  action: () => this.choose('batch_tracker') })
+              }
             }.width('100%')
             Text('当前服务端不支持超级做种与导出种子文件。').fontSize(12).fontColor(AppTheme.currentTextMuted)
           } else {
             this.fields()
-            if (this.targets.length > 1 || this.draft.action === 'tracker') {
+            if (this.targets.length > 1 || ['tracker', 'batch_tracker'].includes(this.draft.action)) {
               ActionLink({ label: this.preview ? '收起范围' : '查看选中范围', action: () => this.preview = !this.preview })
               if (this.preview) {
                 List({ space: 6 }) {

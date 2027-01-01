@@ -22,11 +22,13 @@ export class TorrentFile {
 }
 
 export class TorrentTracker {
+  address: string = '';
   host: string;
   status: string;
   message: string;
   constructor(row: JsonMap) {
     const url = ModelsSafe.str(row, ['url', 'announce', 'host']);
+    this.address = ModelsSafe.str(row, ['url', 'announce']);
     this.host = url.replace(/^\w+:\/\//, '').split(/[/?#]/)[0].split('@').pop() || '未知 Tracker';
     this.message = redactLog(ModelsSafe.str(row, ['msg', 'lastAnnounceResult', 'last_announce_result'])
       .replace(/(?:https?|udp):\/\/\S+/gi, '[Tracker]'));
@@ -45,7 +47,8 @@ export class TorrentDetail {
   path: string;
   constructor(raw: JsonMap) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('未返回种子详情');
-    const properties = (raw['properties'] ?? raw) as JsonMap;
+    const property = raw['properties'];
+    const properties = property && typeof property === 'object' && !Array.isArray(property) ? property as JsonMap : raw;
     this.path = ModelsSafe.str(properties, ['save_path', 'savePath', 'downloadDir', 'download_dir']);
     const stats = records(raw['fileStats'] ?? raw['file_stats']);
     this.files = records(raw['files']).map((file, index) => new TorrentFile(file, stats[index]));

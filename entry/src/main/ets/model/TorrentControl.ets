@@ -9,7 +9,7 @@ export const TORRENT_ACTIONS: Record<string, string> = {
   'top_priority': '队列置顶', 'increase_priority': '队列上移', 'decrease_priority': '队列下移', 'bottom_priority': '队列置底',
   'location': '修改位置', 'category': '修改分类', 'add_tags': '添加标签', 'remove_tags': '移除标签',
   'force': '强制启动', 'auto': '自动管理', 'start_now': '立即开始', 'upload': '上传限速', 'download': '下载限速',
-  'share': '做种限制', 'tracker': '替换 Tracker', 'delete': '移除种子'
+  'share': '做种限制', 'tracker': '替换单个种子 Tracker', 'batch_tracker': '批量替换 Tracker', 'delete': '移除种子'
 };
 
 export function torrentActions(tr: boolean): string[] {
@@ -39,6 +39,8 @@ export class TorrentEdit {
   value: string = '';
   minutes: string = '';
   inactive: string = '';
+  oldTracker: string = '';
+  singleTracker: boolean = false;
   enabled: boolean = false;
 
   payload(hashes: string[], tr: boolean): JsonMap {
@@ -91,8 +93,10 @@ export class TorrentEdit {
         break;
       case 'tracker':
         if (!/^(?:https?|udp):\/\/(?:[\w.-]+|\[[0-9a-f:]+\])(?::\d+)?(?:[/?][^\s|,]*)?$/i.test(value) ||
-          ids.some(id => id.length < 40)) throw new Error('请填写一个完整的 HTTP、HTTPS 或 UDP Tracker 地址，目标需包含哈希');
-        return { 'torrent_hashes': ids, 'new_tracker': value };
+          false) throw new Error('请填写一个完整的 HTTP、HTTPS 或 UDP Tracker 地址');
+        const trackerBody: JsonMap = { 'torrent_hashes': ids, 'new_tracker': value };
+        if (act === 'tracker') trackerBody['old_tracker'] = this.oldTracker.trim();
+        return trackerBody;
       default:
         return TorrentSnapshot.command(act, ids, tr, this.enabled);
     }
@@ -115,10 +119,12 @@ export class TorrentEdit {
 }
 
 export function checkTorrentResult(raw: JsonMap, action: string, count: number): string {
-  if (!raw || (action !== 'tracker' && raw['ok'] !== true) || raw['ok'] === false ||
-    (action === 'tracker' && raw['count'] === undefined)) throw new Error('服务端未确认结果，请刷新后核对');
+  if (!raw || (!['tracker', 'batch_tracker'].includes(action) && raw['ok'] !== true) || raw['ok'] === false ||
+    (['tracker', 'batch_tracker'].includes(action) && raw['count'] === undefined)) throw new Error('服务端未确认结果，请刷新后核对');
   if (raw['count'] !== undefined && Number(raw['count']) !== count) {
     throw new Error('仅确认 ' + Number(raw['count']) + ' / ' + count + ' 项，请先核对下载器');
   }
-  return (action === 'tracker' ? '服务端已处理 Tracker' : '已提交' + TORRENT_ACTIONS[action]) + ' · ' + count + ' 个种子';
+  return (['tracker', 'batch_tracker'].includes(action) ? '服务端已处理 Tracker' : '已提交' + TORRENT_ACTIONS[action]) + ' · ' + count + ' 个种子';
 }
+
+function valueHost(value: string): string { return value.trim().replace(/^\w+:\/\//, "").split(/[\/?#]/)[0]; }

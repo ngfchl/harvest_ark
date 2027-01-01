@@ -93,6 +93,10 @@ export class DashboardLayout {
 const LEVELS: number[] = [1, 10, 20, 30, 50, 100, 150, 200];
 const NAMES: string[] = ['初窥门径', '星辰初现', '光耀九天', '龙腾九霄', '纵横天下', '天命之子', '九天霸主', '万界之尊'];
 
+export const DESIGNATION_LEVELS: number[] = [1, 10, 20, 30, 50, 100, 150, 200];
+export const DESIGNATION_NAMES: string[] =
+  ['初窥门径', '星辰初现', '光耀九天', '龙腾九霄', '纵横天下', '天命之子', '九天霸主', '万界之尊'];
+
 export class Designation {
   title: string;
   next: string;
@@ -117,4 +121,9 @@ export function accountAge(joined: string, weeks: boolean, now: number = Date.no
   if (years && months) return `${years} 年 ${months} 个月`;
   if (years) return `${years} 年`;
   return months ? `${months} 个月` : `${days} 天`;
+}
+
+export function designationDetails(count: number): string[] {
+  return DESIGNATION_LEVELS.map((minimum: number, index: number) =>
+    DESIGNATION_NAMES[index] + ' · ' + minimum + ' 个站点' + (count >= minimum ? ' · 已解锁' : ''));
 }

@@ -73,13 +73,16 @@ export struct ChartSettings {
           }.width('100%')
           Slider({ value: this.count, min: 10, max: 50, step: 1 }).selectedColor(AppTheme.currentAccent)
             .onChange(v => this.count = Math.round(v))
-          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(4) } }) {
-            Text('趋势默认周期').fontSize(14).fontColor(AppTheme.currentTextPrimary).margin({ top: 7, right: 8 })
+          Text('趋势默认周期').fontSize(14).fontColor(AppTheme.currentTextPrimary).width('100%')
+          Row({ space: 8 }) {
             ForEach([1, 7, 30], (days: number) => {
-              ActionLink({ label: days === 1 ? '今日' : days === 7 ? '本周' : '本月', grow: true, selected: this.trendDays === days,
-                action: () => this.trendDays = days }).layoutWeight(1).width('100%')
+              Button(days === 1 ? '今日' : days === 7 ? '本周' : '本月')
+                .type(ButtonType.Normal).height(36).fontSize(13).layoutWeight(1)
+                .fontColor(this.trendDays === days ? AppTheme.onAccent : AppTheme.currentTextPrimary)
+                .backgroundColor(this.trendDays === days ? AppTheme.currentAccent : AppTheme.currentSurface)
+                .borderRadius(AppTheme.radiusButton).onClick(() => this.trendDays = days)
             }, (days: number) => `trend-${days}`)
-          }.width('100%')
+          }.width('100%').alignItems(VerticalAlign.Center)
           Text('总览指标').fontSize(14).fontWeight(FontWeight.Bold).fontColor(AppTheme.currentTextPrimary)
             ForEach(Object.keys(OVERVIEW_METRICS), (key: string) => {
                 FormSwitch({ label: OVERVIEW_METRICS[key], checked: this.metrics.includes(key), change: enabled => {

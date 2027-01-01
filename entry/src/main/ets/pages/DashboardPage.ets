@@ -1,6 +1,8 @@
 import { CARDS, DashboardLayout, Designation, accountAge } from '../model/DashboardLayout';
+import { DesignationTitle } from '../components/DesignationTitle';
 import { ChartSettings } from '../components/ChartSettings';
 import { DashboardTools } from '../components/DashboardTools';
+import { DashboardCacheTools } from '../components/DashboardCacheTools';
 import { Http } from '../common/Http';
 import { API } from '../common/Api';
 import { AppTheme } from '../common/AppTheme';
@@ -16,6 +18,7 @@ import { ServerMonitor } from '../components/ServerMonitor';
 import { ScreenshotService, ScreenshotTarget } from '../common/Screenshot';
 import { Clipboard } from '../common/Clipboard';
 import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
+import { CompactIconButton } from '../components/CompactIconButton';
 
 @Component
 export struct DashboardPage {
@@ -32,6 +35,7 @@ export struct DashboardPage {
   private scroller: Scroller = new Scroller();
   private screenshotTarget: ScreenshotTarget = new ScreenshotTarget('harvest-dashboard-content', this.scroller);
   @State tools: boolean = false;
+  @State cacheTools: boolean = false;
   @State data: DashboardData | null = null;
   @State siteStatuses: SiteStatus[] = [];
   @State treemapTooltipVisible: boolean = false;
@@ -200,8 +204,23 @@ export struct DashboardPage {
   }
 
   @Builder
-  private toolsPanel() {
+  private toolsPopover() {
     DashboardTools({ close: () => this.tools = false, changed: () => this.load() })
+  }
+
+  @Builder
+  private cachePopover() {
+    DashboardCacheTools({ close: () => this.cacheTools = false, changed: () => this.load() })
+  }
+
+  private openTools(): void {
+    this.tools = !this.tools;
+    this.cacheTools = false;
+  }
+
+  private openCacheTools(): void {
+    this.cacheTools = !this.cacheTools;
+    this.tools = false;
   }
 
   @Builder
@@ -214,21 +233,36 @@ export struct DashboardPage {
           Text(this.data.updatedAt.replace('T', ' ').slice(0, 19)).fontSize(12).fontColor(AppTheme.currentTextMuted)
         }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      ActionLink({ label: this.refreshing ? '刷新中' : '刷新', inline: true, action: () => this.load() })
-    }.width('100%')
-    Row({ space: 8 }) {
-      ActionLink({ label: '卡片设置', grow: true, action: () => this.editing = true }).layoutWeight(1).width('100%')
-        .bindSheet(this.editing, this.chartsPanel(), { radius: AppTheme.sheetRadius,
-          height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground,
-          onDisappear: () => this.editing = false
-        })
-      ActionLink({ label: '工具', grow: true, action: () => this.tools = true }).layoutWeight(1).width('100%')
-        .bindSheet(this.tools, this.toolsPanel(), { radius: AppTheme.sheetRadius,
-          height: SheetSize.FIT_CONTENT, backgroundColor: AppTheme.currentCardBackground, showClose: false,
-          onDisappear: () => this.tools = false
-        })
-      ActionLink({ label: this.privacy ? '显示名称' : '隐藏名称', grow: true, action: () => this.togglePrivacy() }).layoutWeight(1).width('100%')
-    }.width('100%')
+      Row({ space: 6 }) {
+        CompactIconButton({ label: '刷新仪表盘', symbol: $r('sys.symbol.arrow_clockwise'),
+          buttonSize: 32, busy: this.refreshing, action: () => this.load() })
+        CompactIconButton({ label: '卡片设置', symbol: $r('sys.symbol.gearshape'),
+          buttonSize: 32, action: () => this.editing = true })
+          .bindSheet(this.editing, this.chartsPanel(), { radius: AppTheme.sheetRadius,
+            height: SheetSize.FIT_CONTENT, showClose: false, backgroundColor: AppTheme.currentCardBackground,
+            onDisappear: () => this.editing = false
+          })
+        CompactIconButton({ label: '仪表盘工具', symbol: $r('sys.symbol.wrench_and_screwdriver'),
+          buttonSize: 32, selected: this.tools, foreground: this.tools ? AppTheme.onAccent : AppTheme.currentAccent,
+          action: () => this.openTools() })
+          .bindPopup(this.tools, {
+            builder: this.toolsPopover, placement: Placement.Bottom, popupColor: AppTheme.currentCardBackground,
+            autoCancel: true, onStateChange: state => { if (!state.isVisible) this.tools = false; }
+          })
+        CompactIconButton({ label: '清理服务器缓存', symbol: $r('sys.symbol.trash'),
+          buttonSize: 32, selected: this.cacheTools,
+          foreground: this.cacheTools ? AppTheme.onAccent : AppTheme.currentAccent,
+          action: () => this.openCacheTools() })
+          .bindPopup(this.cacheTools, {
+            builder: this.cachePopover, placement: Placement.Bottom, popupColor: AppTheme.currentCardBackground,
+            autoCancel: true, onStateChange: state => { if (!state.isVisible) this.cacheTools = false; }
+          })
+        CompactIconButton({ label: this.privacy ? '显示名称' : '隐藏名称',
+          symbol: this.privacy ? $r('sys.symbol.eye') : $r('sys.symbol.eye_slash'), buttonSize: 32,
+          selected: this.privacy, foreground: this.privacy ? AppTheme.onAccent : AppTheme.currentAccent,
+          action: () => this.togglePrivacy() })
+      }.alignItems(VerticalAlign.Center)
+    }.width('100%').alignItems(VerticalAlign.Center)
     if (this.error) {
       Text(this.error).fontColor(AppTheme.danger).fontSize(14).width('100%')
     }
@@ -438,7 +472,7 @@ export struct DashboardPage {
       }.width('100%')
     } else if (key === 'designation') {
       Column({ space: 8 }) {
-        Text(this.designation.title).fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppTheme.currentTextPrimary)
+        DesignationTitle({ designation: this.designation, count: this.num('siteCount') })
         Progress({ value: this.designation.percent, total: 100 }).color(AppTheme.currentAccent).width('100%')
         Text(this.designation.next).fontSize(13).fontColor(AppTheme.currentTextSecondary)
       }.alignItems(HorizontalAlign.Start).width('100%').padding(14).borderRadius(AppTheme.radiusCard)

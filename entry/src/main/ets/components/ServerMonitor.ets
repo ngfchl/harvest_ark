@@ -4,7 +4,6 @@ import { Http, HttpLineStream } from '../common/Http';
 import { Prefs } from '../common/Prefs';
 import { ServerStatus } from '../model/Dashboard';
 import { FormField, FormSwitch } from './FormControls';
-import { ActionLink } from './PageControls';
 import { formatCompactBytes, formatSpeed } from './Widgets';
 
 function minutesOrSeconds(text: string): number {
@@ -160,11 +159,21 @@ export struct ServerMonitor {
 
   build() {
     Column({ space: 10 }) {
-      Text('服务器资源').fontSize(16).fontColor(AppTheme.currentTextPrimary).fontWeight(FontWeight.Bold)
-        .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       Row({ space: 8 }) {
-        ActionLink({ label: this.editing ? '收起' : '设置', grow: true, action: () => this.editing = !this.editing }).layoutWeight(1).width('100%')
-        ActionLink({ label: this.running ? '停止' : '开始', grow: true, action: () => this.running ? this.stop() : this.start() }).layoutWeight(1).width('100%')
+        Text('服务器资源').fontSize(16).fontColor(AppTheme.currentTextPrimary).fontWeight(FontWeight.Bold)
+          .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Button() {
+          SymbolGlyph($r('sys.symbol.gearshape')).fontSize(19).fontColor([AppTheme.currentTextPrimary])
+        }.width(34).height(34).type(ButtonType.Normal).borderRadius(AppTheme.radiusButton)
+          .backgroundColor(AppTheme.currentSurface).accessibilityText('监控设置')
+          .onClick(() => this.editing = !this.editing)
+        Button() {
+          SymbolGlyph(this.running ? $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'))
+            .fontSize(16).fontColor([this.running ? AppTheme.danger : AppTheme.currentAccent])
+        }.width(34).height(34).type(ButtonType.Normal).borderRadius(AppTheme.radiusButton)
+          .backgroundColor(AppTheme.currentSurface)
+          .accessibilityText(this.running ? '停止监控' : '开始监控')
+          .onClick(() => this.running ? this.stop() : this.start())
       }.width('100%')
       if (this.editing) {
         FormField({ label: '采样间隔（秒）', type: InputType.Number, value: this.intervalText, change: v => this.intervalText = v })

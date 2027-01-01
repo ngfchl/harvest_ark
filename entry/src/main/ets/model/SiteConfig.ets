@@ -52,6 +52,32 @@ export function browserOrigin(value: string): string {
   }
 }
 
+export function queryPairs(addressOrSearch: string): JsonMap {
+  const result: JsonMap = {};
+  let text = addressOrSearch.trim();
+  const question = text.indexOf('?');
+  if (question >= 0) text = text.slice(question + 1);
+  const hash = text.indexOf('#');
+  if (hash >= 0) text = text.slice(0, hash);
+  if (text.startsWith('?')) text = text.slice(1);
+  for (const part of text.split('&')) {
+    if (!part) continue;
+    const equal = part.indexOf('=');
+    const key = (equal >= 0 ? part.slice(0, equal) : part).replace(/\+/g, ' ');
+    const value = equal >= 0 ? part.slice(equal + 1).replace(/\+/g, ' ') : '';
+    try {
+      result[decodeURIComponent(key)] = decodeURIComponent(value);
+    } catch {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+export function queryValue(addressOrSearch: string, key: string): string {
+  return String(queryPairs(addressOrSearch)[key] ?? '');
+}
+
 function hostOf(value: string): string {
   try {
     return url.URL.parseURL(value.trim()).hostname.toLowerCase();
@@ -65,13 +91,18 @@ export class SiteConfig {
   nickname: string;
   urls: string[];
   logo: string = '';
+  tracker: string = '';
+  signIn: boolean = false;
   type: string;
   structure: string;
   levels: SiteLevel[];
   private pages: Record<string, string> = {};
+  private rules: Record<string, string> = {};
+  private source: JsonMap = {};
   private search: string[];
 
   constructor(row: JsonMap) {
+    this.source = row;
     this.name = strings(row['name']).join(',');
     this.nickname = strings(row['nickname']).join(',');
     this.urls = strings(row['url']);
@@ -84,14 +115,102 @@ export class SiteConfig {
         // 图标地址格式有误时使用站点首字。
       }
     }
+    this.tracker = strings(row['tracker']).join(' ');
+    const sign = row['sign_in'] ?? row['is_sign'];
+    this.signIn = sign === true || sign === 1 || String(sign).toLowerCase() === 'true';
     this.type = strings(row['type']).join(',').trim();
     this.structure = strings(row['structure']).join(',').trim();
     this.levels = parseLevels(row['level']);
     this.search = strings(row['page_search']);
+    Object.keys(row).forEach(key => {
+      if (key.startsWith('my_') || key.startsWith('torrent_') || key.startsWith('detail_') || key.startsWith('buy_')) {
+        this.rules[key] = strings(row[key]).join(',').trim();
+      }
+    });
     for (const key of ['page_index', 'page_sign_in', 'page_torrents', 'page_user',
       'page_control_panel', 'page_message', 'page_mybonus', 'page_detail']) {
       this.pages[key] = strings(row[key]).find(s => !!s.trim())?.trim() ?? '';
     }
+  }
+
+  rule(key: string): string { return this.rules[key] ?? ''; }
+  page(key: string): string { return this.pages[key] ?? ''; }
+  buyPage(): string { return this.rule('buy_page'); }
+  configuredBuyActions(): JsonMap {
+    const result: JsonMap = {};
+    const raw = this.source['buy_action'];
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const values = raw as JsonMap;
+      Object.keys(values).forEach(key => result[key] = String(values[key] ?? '').trim());
+    }
+    return result;
+  }
+  hasProfileRules(): boolean {
+    return this.page('page_user').includes('{}') || Object.keys(this.rules).some(key =>
+      key.startsWith('my_') && key.endsWith('_rule') && !!this.rules[key]);
+  }
+  displayLevelName(raw: string): string {
+    const text = raw.trim().replace(/_Name\b/g, '').trim();
+    if (!text) return '';
+    const direct = this.levels.find(level => level.matches(raw) || level.matches(text));
+    if (direct) return direct.displayName();
+    const compact = text.replace(/[ _-]/g, '').toLowerCase();
+    const byKey = this.levels.find(level => level.key.replace(/[ _-]/g, '').toLowerCase() === compact ||
+      level.level.replace(/[ _-]/g, '').toLowerCase() === compact);
+    return byKey ? byKey.displayName() : text;
+  }
+  buyAction(key: string): string {
+    const raw = this.source['buy_action'];
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return strings((raw as JsonMap)[key]).join(',');
+    return '';
+  }
+
+  matchesSearchPage(currentUrl: string, site: SiteInfo): boolean {
+    return this.search.some((rule: string) => this.matchesPage(currentUrl, rule, site));
+  }
+
+  matchesPage(currentUrl: string, pageRule: string, site: SiteInfo): boolean {
+    const currentText = currentUrl.trim();
+    const rule = pageRule.trim();
+    if (!currentText || !rule) return false;
+    try {
+      const actual = url.URL.parseURL(currentText);
+      const base = site.mirror.trim() || site.url.trim() || this.urls[0] || actual.href;
+      const marker = '__HARVEST_PAGE__';
+      const target = url.URL.parseURL(rule.split('{}').join(marker), base);
+      const cleanPath = (value: string): string => (value.replace(/\/+$/, '') || '/');
+      const actualPath = cleanPath(actual.pathname);
+      const targetPath = cleanPath(target.pathname);
+      const actualQuery = queryPairs(actual.search);
+      const targetQuery = queryPairs(target.search);
+      const queryKeys = Object.keys(targetQuery);
+      let queryMatched = true;
+      let markerMatched = false;
+      queryKeys.forEach((key: string) => {
+        const expected = String(targetQuery[key] ?? '');
+        const value = String(actualQuery[key] ?? '');
+        if (expected === marker) {
+          markerMatched = !!value.trim();
+          if (!markerMatched) queryMatched = false;
+        } else if (value !== expected) {
+          queryMatched = false;
+        }
+      });
+      if (markerMatched) {
+        return actual.protocol === target.protocol && actual.host === target.host &&
+          actualPath === targetPath && queryMatched;
+      }
+      if (targetPath.includes(marker)) {
+        const escaped = targetPath.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+        const pattern = escaped.split(marker).join('[^/]+');
+        return new RegExp('^' + pattern + '/?$').test(actualPath);
+      }
+      if (actualPath === targetPath || actualPath.startsWith(targetPath + '/')) {
+        return !target.search || queryMatched;
+      }
+    } catch {}
+    const path = rule.replace(/^https?:\/\/[^/]+/i, '').split('?')[0];
+    return !!path && currentText.includes(path);
   }
 
   milestone(site: SiteInfo): string {

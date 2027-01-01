@@ -1,3 +1,5 @@
+import { SelectedTorrentFile } from '../model/TorrentFile';
+import { TorrentFilePicker } from './TorrentFilePicker';
 import { API } from './Api';
 import { Http, HttpError } from './Http';
 import { Downloader } from '../model/Models';
@@ -22,7 +24,11 @@ export class TorrentPushService {
       for (let i = 0; i < groups.length && this.active; i++) {
         const group = groups[i];
         try {
-          const result = await Http.post<Record<string, Object>>(path, bodies[i]);
+          const body = bodies[i];
+          if (group.some(row => !!row.filePath)) {
+            body['torrent_files'] = await Promise.all(group.map(row => TorrentFilePicker.readBase64(new SelectedTorrentFile(row.title, row.filePath))));
+          }
+          const result = await Http.post<Record<string, Object>>(path, body);
           if (!this.active) break;
           report.accept(group, result);
         } catch (e) {

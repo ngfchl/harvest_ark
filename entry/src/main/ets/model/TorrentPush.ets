@@ -77,6 +77,8 @@ export class PushSource {
   input: string = '';
   site: string = '';
   tid: string = '';
+  filePath: string = '';
+  cookie: string = '';
   generate: boolean = false;
   mandatory: boolean = false;
 
@@ -86,6 +88,7 @@ export class PushSource {
     source.key = item.resourceKey;
     source.title = item.title || item.subtitle || '未命名资源';
     source.input = item.url.trim();
+    source.cookie = item.cookie.trim();
     source.site = (site?.site || item.siteId).trim();
     source.tid = item.tid.trim() || linkId(item.detailUrl) || linkId(item.url);
     source.mandatory = [source.site, item.siteId, item.siteName, site?.nickname ?? '', site?.name ?? ''].some(isMTeam);
@@ -125,6 +128,7 @@ export class PushSource {
       if (!this.tid || /[\s|,/?#\\]/.test(this.tid)) return '缺少有效的站点种子编号';
       return '';
     }
+    if (this.filePath) return '';
     if (!directLink(this.input)) return '请输入下载链接，或选择站点后填写种子编号';
     if (/^https?:\/\/[^/]+\/(?:[^?#]*\/)?details?(?:\.php)?(?:[/?#]|$)/i.test(this.input)) {
       return '详情链接需指定来源站点';
@@ -150,7 +154,9 @@ export class TorrentPush {
       throw new Error('资源来源或链接无效');
     }
     const body: JsonMap = { 'is_paused': this.paused };
-    if (first.bySite) {
+    if (first.filePath) {
+      body['urls'] = [];
+    } else if (first.bySite) {
       // 传站点和编号即可。携带旧签名地址可能让后端跳过重新生成链接。
       body['site_id'] = first.site;
       body['ids'] = rows.map(row => row.tid);
@@ -158,6 +164,7 @@ export class TorrentPush {
     } else {
       body['urls'] = rows.map(row => row.input);
     }
+    if (first.cookie.trim()) body['cookie'] = first.cookie.trim();
     if (this.savePath.trim()) {
       body['save_path'] = this.savePath.trim();
     }
@@ -229,14 +236,15 @@ export class PushReport {
       const duplicates = new Set<string>();
       (raw as JsonMap[]).forEach(item => {
         if (!item || typeof item !== 'object') return;
-        const value = rows[0].bySite ? ModelsSafe.str(item, ['torrent_id', 'torrentId']) || ModelsSafe.str(item, ['item']) :
+        const value = rows[0].filePath ? ModelsSafe.str(item, ['file', 'name', 'item']) :
+          rows[0].bySite ? ModelsSafe.str(item, ['torrent_id', 'torrentId']) || ModelsSafe.str(item, ['item']) :
           ModelsSafe.str(item, ['item']) || ModelsSafe.str(item, ['url']);
         if (!value) return;
         if (byValue.has(value)) duplicates.add(value);
         byValue.set(value, item);
       });
       rows.forEach(row => {
-        const key = row.bySite ? row.tid : row.input;
+        const key = row.filePath ? row.title : row.bySite ? row.tid : row.input;
         const item = duplicates.has(key) ? undefined : byValue.get(key);
         const status = item ? ModelsSafe.str(item, ['status']).trim().toLowerCase() : '';
         const success = item && !rejected(item) &&

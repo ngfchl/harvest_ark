@@ -27,6 +27,7 @@ import { localStorageScript } from '../model/BrowserExtraction';
 @Component
 struct SiteBrowserPage {
   @StorageLink('safeAreaRevision') safeAreaRevision: number = 0;
+  @StorageLink('platformName') platformName: string = '';
   @State address: string = '';
   @State title: string = '站点浏览器';
   @State progress: number = 0;
@@ -312,19 +313,27 @@ struct SiteBrowserPage {
     .onClick(() => this.openToolAction('bonus'))
   }
 
+  private hasPageTools(): boolean {
+    return this.pageStarted && !!this.current && !this.error &&
+      (!!this.profileTarget() || this.torrentListPage() || this.torrentDetailPage() || this.bonusPage());
+  }
+
+  @Builder
+  private pageToolButtons() {
+    Column({ space: 10 }) {
+      if (this.profileTarget()) {
+        this.floatingProfileButton()
+        this.floatingSyncButton()
+      }
+      if (this.torrentListPage() || this.torrentDetailPage()) this.floatingTorrentButton()
+      if (this.bonusPage()) this.floatingBonusButton()
+    }.width(54).height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+  }
+
   @Builder
   private floatingPageTools() {
     Stack({ alignContent: Alignment.End }) {
-      if (this.pageStarted && this.current && !this.error) {
-        Column({ space: 10 }) {
-          if (this.profileTarget()) {
-            this.floatingProfileButton()
-            this.floatingSyncButton()
-          }
-          if (this.torrentListPage() || this.torrentDetailPage()) this.floatingTorrentButton()
-          if (this.bonusPage()) this.floatingBonusButton()
-        }.width(44).height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.End).padding({ right: 12 })
-      }
+      if (this.hasPageTools()) this.pageToolButtons()
     }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent)
   }
 
@@ -832,6 +841,7 @@ struct SiteBrowserPage {
         Progress({ value: this.progress, total: 100 }).color(AppTheme.currentAccent).width('100%').height(2)
           .opacity(this.progress >= 100 ? 0 : 1)
         Stack({ alignContent: Alignment.Center }) {
+          Row() {
           Web({ src: this.address, controller: this.controller, incognitoMode: false })
           .javaScriptAccess(true).domStorageAccess(true).fileAccess(false).mixedMode(MixedMode.None)
           .layoutWeight(1)
@@ -858,7 +868,10 @@ struct SiteBrowserPage {
             if (event.request.isMainFrame() && !this.blocked) this.error = '网页加载失败，请检查连接后刷新';
           })
           .onPageEnd(() => this.pageEnd())
-          this.floatingPageTools()
+          // iOS WKWebView intercepts touches within its native bounds, including ArkUI overlays.
+          if (this.platformName === 'Apple' && this.hasPageTools()) this.pageToolButtons()
+          }.width('100%').height('100%')
+          if (this.platformName !== 'Apple') this.floatingPageTools()
           if (!this.pageStarted && !this.error) {
             Column({ space: 10 }) {
               LoadingProgress().width(36).height(36)

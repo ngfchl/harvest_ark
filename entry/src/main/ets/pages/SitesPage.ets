@@ -6,6 +6,7 @@ import { SITE_STYLES, SiteMetrics } from '../components/SiteMetrics';
 import { CrossPlatform } from '../common/CrossPlatform';
 import { SiteLevelPopover } from '../components/SiteLevelPopover';
 import { Prefs } from '../common/Prefs';
+import { CompactIconButton } from '../components/CompactIconButton';
 import { SiteBadge } from '../components/SiteBadge';
 import { ImportTools } from '../components/ImportTools';
 import { promptAction, LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
@@ -35,6 +36,8 @@ export struct SitesPage {
   @StorageLink('shellTab') shellTab: number = 2;
   @Prop @Watch('autoRefresh') refreshRevision: number = 0;
   @State sites: SiteInfo[] = [];
+  @State refreshingSites: number[] = [];
+  @State signingSites: number[] = [];
   @State loading: boolean = true;
   @State error: string = '';
   @State searchText: string = '';
@@ -197,25 +200,43 @@ export struct SitesPage {
     return [];
   }
 
-  /** 执行签到 */
-  private async signIn(site: SiteInfo): Promise<void> {
+  private async siteToast(message: string): Promise<void> {
+    if (this.disposed || this.sessionRevision !== AppState.I.sessionRevision) return;
     try {
-      await Http.get<Object>(API.siteSignIn(site.id));
-      promptAction.showToast({ message: `${site.name} 签到成功` });
-      this.load();
-    } catch (e) {
-      promptAction.showToast({ message: `${site.name} 签到失败` });
-    }
+      if (await CrossPlatform.showAndroidToast(message)) return;
+    } catch {}
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: message });
+    } catch {}
   }
 
-  /** 执行获取站点信息 */
+  private siteBusy(site: SiteInfo): boolean {
+    return this.refreshingSites.includes(site.id) || this.signingSites.includes(site.id);
+  }
+
+  private async signIn(site: SiteInfo): Promise<void> {
+    await this.runSiteAction(site, true);
+  }
+
   private async refreshSite(site: SiteInfo): Promise<void> {
+    await this.runSiteAction(site, false);
+  }
+
+  private async runSiteAction(site: SiteInfo, sign: boolean): Promise<void> {
+    if (this.siteBusy(site)) return;
+    const label = sign ? '签到' : '刷新';
+    if (sign) this.signingSites = this.signingSites.concat(site.id);
+    else this.refreshingSites = this.refreshingSites.concat(site.id);
     try {
-      await Http.get<Object>(API.siteInfo(site.id));
-      promptAction.showToast({ message: `${site.name} 信息刷新已发送` });
-      this.load();
-    } catch (e) {
-      promptAction.showToast({ message: `${site.name} 刷新失败` });
+      await Http.get<Object>(sign ? API.siteSignIn(site.id) : API.siteInfo(site.id));
+      await this.siteToast(`${this.cardName(site)} ${label}成功`);
+      if (!this.disposed && this.sessionRevision === AppState.I.sessionRevision) await this.load();
+    } catch (error) {
+      const detail = (error as Error).message;
+      await this.siteToast(`${this.cardName(site)} ${label}失败${detail ? ' · ' + detail : ''}`);
+    } finally {
+      if (sign) this.signingSites = this.signingSites.filter(id => id !== site.id);
+      else this.refreshingSites = this.refreshingSites.filter(id => id !== site.id);
     }
   }
 
@@ -581,7 +602,7 @@ export struct SitesPage {
         })
       }.width('100%').padding(this.variant === 3 ? 8 : 0).borderRadius(10)
       .backgroundColor(this.variant === 3 ? AppTheme.accentLight : Color.Transparent)
-      if (site.levelName || site.isSign || site.mail || site.notice) {
+      Row({ space: 5 }) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
           space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(5) } }) {
           if (site.levelName) {
@@ -604,22 +625,22 @@ export struct SitesPage {
             Text(`公告 ${site.notice}`).fontSize(12).fontColor(AppTheme.currentTextPrimary)
               .backgroundColor(AppTheme.dangerLight).padding(5).borderRadius(6)
           }
-        }.width('100%')
-      }
+        }.layoutWeight(1)
+        CompactIconButton({ label: '刷新信息', symbol: $r('sys.symbol.arrow_clockwise'), buttonSize: 30,
+          busy: this.refreshingSites.includes(site.id), disabled: this.signingSites.includes(site.id),
+          action: () => this.refreshSite(site) })
+        CompactIconButton({ label: '详情', symbol: $r('sys.symbol.info_circle'), buttonSize: 30,
+          action: () => this.openDetail(site) })
+        if (this.canSign(site) && !site.signedToday) {
+          CompactIconButton({ label: '签到', symbol: $r('sys.symbol.checkmark_circle'), buttonSize: 30,
+            busy: this.signingSites.includes(site.id), disabled: this.refreshingSites.includes(site.id),
+            action: () => this.signIn(site) })
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
       SiteMetrics({ site: site, variant: this.variant })
       if (!this.privacy && site.tags.length) {
         Text(site.tags.join('  ·  ')).fontSize(12).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontColor(AppTheme.currentTextSecondary).width('100%')
-      }
-      if (this.variant === 0 || this.variant === 3) {
-        Row({ space: 8 }) {
-          ActionLink({ label: '刷新信息', grow: true, action: () => this.refreshSite(site) }).layoutWeight(1).width('100%')
-          if (this.canSign(site) && !site.signedToday) {
-            ActionLink({ label: '签到', grow: true, action: () => this.signIn(site) }).layoutWeight(1).width('100%')
-          }
-          Blank()
-          ActionLink({ label: '详情', grow: true, action: () => this.openDetail(site) }).layoutWeight(1).width('100%')
-        }.width('100%')
       }
     }.width('100%').padding(12).borderRadius(AppTheme.radiusCard).backgroundColor(AppTheme.currentCardBackground)
     .border({ width: 0.5, color: AppTheme.currentBorder })

@@ -388,7 +388,9 @@ export class Http {
         maxLimit: path.startsWith(API.DOWNLOADER_MAIN) || path.startsWith(API.DOWNLOADER_TORRENT_DETAIL) ||
           path.startsWith(API.QB_RSS + '/') ?
           64 * 1024 * 1024 : 5 * 1024 * 1024,
-        readTimeout: path.startsWith('/api/ai/') || path.startsWith('/api/setup/') ||
+        // 单站抓取和签到在后端同步执行，后端允许最长 10 分钟。
+        readTimeout: path.startsWith('/api/mysite/info/') || path.startsWith('/api/mysite/sign/') ? 610000 :
+          path.startsWith('/api/ai/') || path.startsWith('/api/setup/') ||
           path.startsWith(API.SUB_RSS) || path.startsWith(API.PUSH_TORRENT_URL + '/') || path === API.DOCKER_UPDATE ? 120000 : 30000,
       });
       if (session !== Http.session) {

@@ -26,6 +26,7 @@ struct Index {
   @StorageLink('themeRevision') @Watch('systemBarsChanged') themeRevision: number = 0;
   @StorageLink('shellVisible') visible: boolean = true;
   @StorageLink('shellDrawerOpen') drawer: boolean = false;
+  @StorageLink('platformName') platformName: string = '';
   @StorageLink('noticeTapAccount') @Watch('openNotice') noticeTapAccount: string = '';
   @State ready: boolean = false;
   @State launchProgress: number = 8;
@@ -63,6 +64,11 @@ struct Index {
   onBackPress(): boolean {
     if (this.drawer) {
       this.drawer = false;
+      return true;
+    }
+    // iOS 根页面没有可返回的路由，保留左侧边缘打开导航菜单的行为。
+    if (this.platformName === 'Apple') {
+      if (this.ready && this.loggedIn) this.drawer = true;
       return true;
     }
     if (!this.loggedIn) return false;

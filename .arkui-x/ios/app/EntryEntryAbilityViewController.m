@@ -2,6 +2,9 @@
 
 static __weak EntryEntryAbilityViewController *harvestCurrentEntryController = nil;
 
+@interface EntryEntryAbilityViewController () <UIGestureRecognizerDelegate>
+@end
+
 @implementation EntryEntryAbilityViewController
 - (instancetype)initWithInstanceName:(NSString *)instanceName {
     self = [super initWithInstanceName:instanceName];
@@ -73,6 +76,24 @@ static __weak EntryEntryAbilityViewController *harvestCurrentEntryController = n
     return NO;
 }
 
+// ArkUI-X 主界面只有一个原生控制器，页面返回必须交由 ArkUI 的路由栈处理。
+- (void)handleBackEdgeSwipe:(UIScreenEdgePanGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) return;
+    CGPoint offset = [gesture translationInView:self.view];
+    CGPoint velocity = [gesture velocityInView:self.view];
+    if (offset.x >= 52.0 || (offset.x >= 20.0 && velocity.x > 450.0)) {
+        [self processBackPress];
+    }
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    if ([gestureRecognizer isKindOfClass:[UIScreenEdgePanGestureRecognizer class]]) {
+        CGPoint velocity = [(UIScreenEdgePanGestureRecognizer *)gestureRecognizer velocityInView:self.view];
+        return velocity.x > 0 && velocity.x > fabs(velocity.y);
+    }
+    return YES;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.edgesForExtendedLayout = UIRectEdgeNone;
@@ -81,5 +102,12 @@ static __weak EntryEntryAbilityViewController *harvestCurrentEntryController = n
     self.securePlugin = [[HarvestPlatformPlugin alloc] initBridgePlugin:@"harvest_secure" bridgeManager:[self getBridgeManager]];
     self.platformPlugin = [[HarvestPlatformPlugin alloc] initBridgePlugin:@"harvest_platform" bridgeManager:[self getBridgeManager]];
     [HarvestPlatformPlugin registerPlatformPlugin:self.platformPlugin];
+
+    UIScreenEdgePanGestureRecognizer *backSwipe =
+        [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(handleBackEdgeSwipe:)];
+    backSwipe.edges = UIRectEdgeLeft;
+    backSwipe.delegate = self;
+    backSwipe.cancelsTouchesInView = YES;
+    [self.view addGestureRecognizer:backSwipe];
 }
 @end

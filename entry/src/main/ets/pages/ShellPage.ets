@@ -62,6 +62,7 @@ export struct ShellPage {
   @State capturing: boolean = false;
   @StorageLink('privacyMode') privacy: boolean = false;
   @StorageLink('shellDrawerOpen') drawer: boolean = false;
+  @StorageLink('platformName') platformName: string = '';
   @State visited: number[] = [];
   @State contentWidth: number = 360;
   @State navWidth: number = 0;
@@ -554,7 +555,7 @@ export struct ShellPage {
       if (!this.wide()) {
         this.bottomControls()
       }
-      if (!this.wide() && !this.drawer) {
+      if (this.platformName !== 'Apple' && !this.wide() && !this.drawer) {
         Row().width(32).height('75%').position({ x: 0, y: '12%' })
           .backgroundColor('#01000000').hitTestBehavior(HitTestMode.Block)
           .gesture(PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 20 })

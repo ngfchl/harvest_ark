@@ -11,7 +11,6 @@ import { MediaSummary, uniqueMedia } from '../model/Media';
 import { DoubanItem, MediaItem } from '../model/Models';
 import { searchRows } from '../model/SearchModels';
 import { AppState } from '../state/AppState';
-import { ListSwipeAction } from '../components/ListInteractions';
 
 type DoubanParser = (row: Record<string, Object>) => DoubanItem;
 
@@ -245,22 +244,6 @@ export struct NewsPage {
   }
 
   @Builder
-  private posterSwipeStart(item: MediaSummary) {
-    ListSwipeAction('详情', false, false, () => {
-      this.selected = item;
-      this.showDetail = true;
-    })
-  }
-
-  @Builder
-  private posterSwipeEnd(item: MediaSummary) {
-    ListSwipeAction('搜资源', false, false, () => {
-      this.showDetail = false;
-      this.getUIContext().getRouter().pushUrl({ url: 'pages/SearchPage', params: { 'keyword': item.title } as Record<string, Object> });
-    })
-  }
-
-  @Builder
   private poster(item: MediaSummary) {
     Column({ space: 6 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
@@ -312,7 +295,7 @@ export struct NewsPage {
           ForEach(shelf.items, (item: MediaSummary) => {
             ListItem() {
               this.poster(item)
-            }.swipeAction({ start: this.posterSwipeStart(item), end: this.posterSwipeEnd(item), edgeEffect: SwipeEdgeEffect.Spring })
+            }
           }, (item: MediaSummary, position: number) => `${item.id}:${position}`)
         }.listDirection(Axis.Horizontal).scrollBar(BarState.Off).padding({ left: 16, right: 16 })
         .height(210).width('100%')

@@ -1,6 +1,7 @@
 import { AppConfig } from './AppConfig';
 import { Prefs } from './Prefs';
 import { AppState } from '../state/AppState';
+import { CrossPlatform } from './CrossPlatform';
 import { NoticeItem } from '../model/Models';
 
 // 系统通知在 Android/iOS 通过原生能力扩展。站内通知和未读状态仍完整保留。
@@ -14,12 +15,14 @@ export class NoticeDelivery {
   }
 
   static async enabled(): Promise<boolean> {
-    return false;
+    return await Prefs.getString('local_notice_enabled') === 'true' && await CrossPlatform.notificationPermission();
   }
 
   static async setEnabled(enabled: boolean): Promise<boolean> {
-    await Prefs.setString('local_notice_enabled', 'false');
-    return false;
+    const granted = enabled && await CrossPlatform.notificationPermission(true);
+    await Prefs.setString('local_notice_enabled', String(granted));
+    if (!granted) await CrossPlatform.clearNotifications();
+    return granted;
   }
 
   static sync(items: NoticeItem[]): Promise<void> {
@@ -29,6 +32,15 @@ export class NoticeDelivery {
       const ids = items.map(n => n.id).filter(id => Number.isSafeInteger(id) && id > 0 && id <= 2147483647);
       const maxId = ids.reduce((max, id) => Math.max(max, id), 0);
       const marker = await Prefs.getString('local_notice_last_id');
+      if (marker && await NoticeDelivery.enabled()) {
+        const fresh = items.filter(n => !n.read && ids.includes(n.id) && n.id > Number(marker))
+          .sort((a, b) => a.id - b.id);
+        for (const item of fresh) {
+          if (revision !== AppState.I.sessionRevision) return;
+          await CrossPlatform.deliverNotification(String(item.id), item.title || 'Harvest', item.content);
+          await Prefs.setString('local_notice_last_id', String(item.id));
+        }
+      }
       if (revision === AppState.I.sessionRevision && (!marker || maxId > Number(marker))) {
         await Prefs.setString('local_notice_last_id', String(maxId));
       }
@@ -37,9 +49,12 @@ export class NoticeDelivery {
     return next;
   }
 
-  static async cancel(id: number): Promise<void> {}
+  static async cancel(id: number): Promise<void> {
+    await CrossPlatform.cancelNotification(String(id));
+  }
 
   static async clear(): Promise<void> {
     await Prefs.remove('local_notice_last_id');
+    await CrossPlatform.clearNotifications();
   }
 }

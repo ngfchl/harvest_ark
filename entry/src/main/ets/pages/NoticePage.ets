@@ -39,8 +39,8 @@ struct NoticePage {
       this.notificationEnabled = await NoticeDelivery.setEnabled(!this.notificationEnabled);
       if (this.notificationEnabled) await NoticeDelivery.sync(this.notices);
       promptAction.showToast({ message: this.notificationEnabled ? '系统提醒已开启' : '系统提醒已关闭或未授权' });
-    } catch {
-      promptAction.showToast({ message: '请在系统设置中检查通知权限' });
+    } catch (error) {
+      promptAction.showToast({ message: (error as Error).message || '请在系统设置中检查通知权限' });
     } finally {
       this.changingNotification = false;
     }

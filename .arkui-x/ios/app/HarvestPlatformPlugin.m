@@ -2,6 +2,7 @@
 #import <Security/Security.h>
 #import <WebKit/WebKit.h>
 #import <UIKit/UIKit.h>
+#import <UserNotifications/UserNotifications.h>
 #import <libarkui_ios/StageViewController.h>
 #import "EntryEntryAbilityViewController.h"
 
@@ -11,10 +12,14 @@ static __weak HarvestPlatformPlugin *harvestSharedPlatformPlugin = nil;
 static BOOL harvestLaunchVisible = YES;
 static BOOL harvestAppDarkBars = YES;
 
+@interface HarvestPlatformPlugin () <UNUserNotificationCenterDelegate>
+@end
+
 @implementation HarvestPlatformPlugin
 
 + (void)registerPlatformPlugin:(HarvestPlatformPlugin *)plugin {
     harvestSharedPlatformPlugin = plugin;
+    UNUserNotificationCenter.currentNotificationCenter.delegate = plugin;
 }
 
 + (void)setLaunchVisible:(BOOL)visible {
@@ -56,6 +61,68 @@ static BOOL harvestAppDarkBars = YES;
     return [self dispatchMethod:methodName parameters:parameters];
 }
 
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
+                      UNNotificationPresentationOptionSound);
+}
+
+- (NSString *)notificationStatus {
+    static NSString *status = @"pending";
+    @synchronized (self) {
+        [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            BOOL granted = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
+                           settings.authorizationStatus == UNAuthorizationStatusProvisional ||
+                           settings.authorizationStatus == UNAuthorizationStatusEphemeral;
+            @synchronized (self) {
+                status = granted ? @"granted" : (settings.authorizationStatus == UNAuthorizationStatusNotDetermined ? @"unknown" : @"denied");
+            }
+        }];
+        return status;
+    }
+}
+
+- (NSString *)notificationRequest {
+    static BOOL requesting = NO;
+    @synchronized (self) {
+        if (requesting) return @"pending";
+        requesting = YES;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionBadge | UNAuthorizationOptionSound
+            completionHandler:^(BOOL granted, NSError *error) {
+                @synchronized (self) { requesting = NO; }
+                [self notificationStatus];
+            }];
+    });
+    return @"pending";
+}
+
+- (NSString *)notificationDeliver:(NSString *)payload {
+    NSDictionary *parameters = [NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if (![parameters isKindOfClass:NSDictionary.class]) return @"error";
+    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+    content.title = parameters[@"title"];
+    content.body = parameters[@"content"];
+    content.sound = UNNotificationSound.defaultSound;
+    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:parameters[@"id"] content:content trigger:nil];
+    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
+    return @"ok";
+}
+
+- (NSString *)notificationCancel:(NSString *)identifier {
+    [UNUserNotificationCenter.currentNotificationCenter removePendingNotificationRequestsWithIdentifiers:@[identifier]];
+    [UNUserNotificationCenter.currentNotificationCenter removeDeliveredNotificationsWithIdentifiers:@[identifier]];
+    return @"ok";
+}
+
+- (NSString *)notificationClear {
+    [UNUserNotificationCenter.currentNotificationCenter removeAllPendingNotificationRequests];
+    [UNUserNotificationCenter.currentNotificationCenter removeAllDeliveredNotifications];
+    return @"ok";
+}
+
 - (void)callMethod:(MethodData *)method {
     id result = [self dispatchMethod:method.methodName parameters:method.parameter ?: @[]];
     if ([self.methodResult respondsToSelector:@selector(onSuccess:resultValue:)]) {
@@ -64,6 +131,11 @@ static BOOL harvestAppDarkBars = YES;
 }
 
 - (id)dispatchMethod:(NSString *)name parameters:(NSArray *)p {
+    if ([name isEqualToString:@"notificationStatus"]) return [self notificationStatus];
+    if ([name isEqualToString:@"notificationRequest"]) return [self notificationRequest];
+    if ([name isEqualToString:@"notificationDeliver"] && p.count >= 1) return [self notificationDeliver:p[0]];
+    if ([name isEqualToString:@"notificationCancel"] && p.count >= 1) return [self notificationCancel:p[0]];
+    if ([name isEqualToString:@"notificationClear"]) return [self notificationClear];
     if ([name isEqualToString:@"write"] && p.count >= 2) return [self write:p[0] value:p[1]];
     if ([name isEqualToString:@"read"] && p.count >= 1) return [self read:p[0]];
     if ([name isEqualToString:@"remove"] && p.count >= 1) return [self remove:p[0]];

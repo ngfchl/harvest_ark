@@ -93,6 +93,36 @@ export class CrossPlatform {
     });
   }
 
+  static async notificationPermission(request: boolean = false): Promise<boolean> {
+    if (await CrossPlatform.platformName() !== 'Apple') return false;
+    const bridge = CrossPlatform.requirePlatform();
+    if (request) await bridge.callMethod('notificationRequest');
+    for (let attempt = 0; attempt < (request ? 300 : 5); attempt++) {
+      await new Promise<void>(resolve => setTimeout(resolve, 200));
+      const result = await bridge.callMethod('notificationStatus');
+      if (result === 'granted') return true;
+      if (result === 'denied' || (!request && result === 'unknown')) return false;
+    }
+    return false;
+  }
+
+  static async deliverNotification(id: string, title: string, content: string): Promise<void> {
+    const result = await CrossPlatform.requirePlatform().callMethod('notificationDeliver', JSON.stringify({ 'id': id, 'title': title, 'content': content }));
+    if (result !== 'ok') throw new Error('系统通知发送失败');
+  }
+
+  static async cancelNotification(id: string): Promise<void> {
+    if (await CrossPlatform.platformName() === 'Apple') {
+      await CrossPlatform.requirePlatform().callMethod('notificationCancel', id);
+    }
+  }
+
+  static async clearNotifications(): Promise<void> {
+    if (await CrossPlatform.platformName() === 'Apple') {
+      await CrossPlatform.requirePlatform().callMethod('notificationClear');
+    }
+  }
+
   static async webCookieSet(url: string, value: string): Promise<void> {
     await CrossPlatform.requirePlatform().callMethod('webCookieSet', url, value);
   }

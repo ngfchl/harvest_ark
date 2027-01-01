@@ -58,6 +58,7 @@ export class API {
   // 下载器
   static readonly DOWNLOADER_LIST = '/api/option/downloaders';
   static readonly DOWNLOADER_PATHS = '/api/option/paths';
+  static readonly DOWNLOADER_TORRENT_TRACKERS = '/api/option/downloaders/trackers';
   static readonly DOWNLOADER_TORRENT_DETAIL = '/api/option/downloaders/torrent/detail';
   static readonly DOWNLOADER_TORRENTS_WS = '/api/ws/downloader';
   static readonly DOWNLOADER_STATUS_WS = '/api/ws/downloader/speed';

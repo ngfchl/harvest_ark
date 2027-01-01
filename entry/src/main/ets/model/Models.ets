@@ -1,3 +1,5 @@
+import { canonicalTrackerHost } from './TrackerHost';
+
 /** 数据模型与 JSON 解析，对应 modules 下各 model/*.dart */
 
 export class User {
@@ -1073,8 +1075,14 @@ export class Torrent {
       t.trackerHost = t.tracker;
     }
     t.trackerHosts = ModelsSafe.strList(json, ['trackerHosts']);
-    t.trackerHost = t.trackerHost.replace(/^\w+:\/\//, '').split(/[/?#]/)[0].split('@').pop() ?? '';
-    if (t.trackerHost && !t.trackerHosts.includes(t.trackerHost)) t.trackerHosts.unshift(t.trackerHost);
+    t.trackerHost = canonicalTrackerHost(t.trackerHost);
+    const normalizedHosts: string[] = [];
+    t.trackerHosts.forEach((host: string) => {
+      const normalized = canonicalTrackerHost(host);
+      if (normalized && !normalizedHosts.includes(normalized)) normalizedHosts.push(normalized);
+    });
+    if (t.trackerHost && !normalizedHosts.includes(t.trackerHost)) normalizedHosts.unshift(t.trackerHost);
+    t.trackerHosts = normalizedHosts;
     if (!t.trackerHost) t.trackerHost = t.trackerHosts[0] ?? '';
     return t;
   }

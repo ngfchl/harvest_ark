@@ -1,4 +1,6 @@
 import { Torrent } from './Models';
+import { TrackerSiteMatcher } from './TrackerSites';
+import { canonicalTrackerHost } from './TrackerHost';
 
 export const TORRENT_STATES: string[] = ['全部', '下载中', '做种中', '等待中', '已停止', '错误'];
 export const TORRENT_SORTS: string[] = ['原始顺序', '名称', '添加时间', '大小', '进度', '下载速度', '上传速度', '分享率', '队列位置'];
@@ -61,9 +63,11 @@ export class TorrentFilter {
   apply(rows: Torrent[]): Torrent[] {
     const query = this.query.trim().toLowerCase();
     if (!this.state && !query && !this.advanced) return rows;
+    const trackerValues = this.tracker.split('\n').map(canonicalTrackerHost).filter(value => !!value);
     const filtered = rows.filter(item => this.accepts(item) && (!query || item.name.toLowerCase().includes(query)) &&
       (!this.category || categoryLevels(item).includes(this.category)) && (!this.label || item.labels.includes(this.label)) &&
-      (!this.tracker || item.trackerHosts.includes(this.tracker)));
+      (!trackerValues.length || trackerValues.some(value => item.trackerHosts.includes(value) ||
+        canonicalTrackerHost(item.trackerHost) === value)));
     if (this.sort) {
       filtered.sort((a, b) => (this.descending ? -1 : 1) * this.compare(a, b) || a.identity.localeCompare(b.identity));
     }
@@ -75,18 +79,36 @@ export class TorrentChoices {
   categories: string[] = [];
   labels: string[] = [];
   trackers: string[] = [];
-  constructor(rows: Torrent[]) {
+  trackerLabels: string[] = [];
+  constructor(rows: Torrent[], siteLabel?: (host: string) => string) {
     const categories = new Set<string>();
     const labels = new Set<string>();
     const trackers = new Set<string>();
     for (const item of rows) {
       for (const category of categoryLevels(item)) categories.add(category);
-      for (const host of item.trackerHosts) trackers.add(host);
+      for (const host of item.trackerHosts) {
+        const normalized = canonicalTrackerHost(host);
+        if (normalized) trackers.add(normalized);
+      }
+      if (item.trackerHost) trackers.add(canonicalTrackerHost(item.trackerHost));
       for (const label of item.labels) if (label) labels.add(label);
     }
     this.categories = ['全部分类', ...Array.from(categories).sort()];
     this.labels = ['全部标签', ...Array.from(labels).sort()];
-    this.trackers = ['全部 Tracker', ...Array.from(trackers).sort()];
+    const grouped = new Map<string, string[]>();
+    const groupedLabels = new Map<string, string>();
+    Array.from(trackers).filter(host => !!host).forEach(host => {
+      const label = siteLabel ? siteLabel(host) : host;
+      const key = label === host ? 'host:' + host : 'site:' + label;
+      const current = grouped.get(key) ?? [];
+      if (!current.includes(host)) current.push(host);
+      grouped.set(key, current);
+      groupedLabels.set(key, label);
+    });
+    const keys = Array.from(grouped.keys()).sort((a, b) =>
+      (groupedLabels.get(a) ?? a).localeCompare(groupedLabels.get(b) ?? b));
+    this.trackers = [''].concat(keys.map(key => (grouped.get(key) ?? []).sort().join('\n')));
+    this.trackerLabels = ['全部 Tracker'].concat(keys.map(key => groupedLabels.get(key) ?? key));
   }
 }
 

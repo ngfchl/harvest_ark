@@ -2,7 +2,7 @@ import { router } from '@kit.ArkUI';
 import { Http } from '../common/Http';
 import { API } from '../common/Api';
 import { WsClient } from '../common/WsClient';
-import { Torrent } from '../model/Models';
+import { SiteInfo, Torrent } from '../model/Models';
 import { AppTheme } from '../common/AppTheme';
 import { EmptyView, LoadingView, formatSize, formatSpeed, formatRatio } from '../components/Widgets';
 import { SafeArea } from '../common/SafeArea';
@@ -20,6 +20,8 @@ import { selectedRows } from '../model/TorrentControl';
 import { FormHeader, FormSwitch } from '../components/FormControls';
 import { Prefs } from '../common/Prefs';
 import { Logger } from '../common/Logger';
+import { SiteConfig } from '../model/SiteConfig';
+import { TrackerSiteMatcher } from '../model/TrackerSites';
 import { ListRefresh, ListSwipeAction, performSwipeAction } from '../components/ListInteractions';
 
 const TABLE_COLUMNS: string[] = ['状态', '进度', '大小', '下载速度', '上传速度', '分享率', '分类', '标签', 'Tracker'];
@@ -90,6 +92,7 @@ function etaText(t: Torrent): string {
 @ComponentV2
 struct TorrentTile {
   @Require @Param torrent: Torrent;
+  @Param siteName: string = '';
 
   build() {
     Column({ space: 8 }) {
@@ -163,7 +166,7 @@ struct TorrentTile {
       // 信息行：tracker 标签 + 状态 + ETA
       Row({ space: 6 }) {
         if (this.torrent.trackerHost.length > 0) {
-          Text(this.torrent.trackerHost)
+          Text(this.siteName || this.torrent.trackerHost)
             .fontSize(9)
             .fontColor(AppTheme.currentTextMuted)
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -203,6 +206,7 @@ enum TorrentPanel { Filters, Devices, Actions, Inspector, Columns }
 struct TorrentCell {
   @Require @Param row: Torrent;
   @Require @Param field: string;
+  @Param siteName: string = '';
   private value(): string {
     switch (this.field) {
       case '状态': return statusLabel(this.row);
@@ -213,7 +217,7 @@ struct TorrentCell {
       case '分享率': return formatRatio(this.row.uploadRatio);
       case '分类': return this.row.category;
       case '标签': return this.row.labels.join('、');
-      default: return this.row.trackerHost;
+      default: return this.siteName || this.row.trackerHost;
     }
   }
   build() {
@@ -240,6 +244,7 @@ struct ForegroundWatch {
 @ComponentV2
 struct TorrentsPage {
   @Local rows: Torrent[] = [];
+  @Local siteMatcher: TrackerSiteMatcher = new TrackerSiteMatcher([], []);
   @Local total: number = 0;
   @Local loading: boolean = true;
   @Local error: string = '';
@@ -262,8 +267,9 @@ struct TorrentsPage {
   @Local selection: Set<string> = new Set();
   private targets: Torrent[] = [];
   private targetDevice: number = 0;
-  private choices: TorrentChoices = new TorrentChoices([]);
+  @Local choices: TorrentChoices = new TorrentChoices([]);
   private devices: Downloader[] = [];
+  private siteSerial: number = 0;
   private feed: TorrentFeed = new TorrentFeed();
   private ws: WsClient = new WsClient();
   private active: boolean = false;
@@ -297,6 +303,7 @@ struct TorrentsPage {
     }).catch(() => {});
     this.appForeground = AppStorage.get<boolean>('appForeground') !== false;
     if (this.appForeground) this.start();
+    this.loadTrackerSites();
   }
 
   onPageShow(): void {
@@ -310,12 +317,46 @@ struct TorrentsPage {
     this.stop();
   }
 
+  private async loadTrackerSites(): Promise<void> {
+    const serial = ++this.siteSerial;
+    try {
+      const values = await Promise.all([
+        Http.get<Object>(API.MYSITE_LIST, { 'cached': 'true' }),
+        Http.get<Object>(API.WEBSITE_LIST)
+      ]);
+      if (serial !== this.siteSerial) return;
+      const siteRaw = values[0];
+      const configRaw = values[1];
+      const siteRows: Record<string, Object>[] = Array.isArray(siteRaw) ?
+        (siteRaw as Record<string, Object>[]) : [];
+      const configRows: Record<string, Object>[] = Array.isArray(configRaw) ?
+        (configRaw as Record<string, Object>[]) : [];
+      const sites = siteRows.filter(row => !!row && typeof row === 'object').map(SiteInfo.fromJson);
+      const configs = configRows.filter(row => !!row && typeof row === 'object').map(row => new SiteConfig(row));
+      this.siteMatcher = new TrackerSiteMatcher(sites, configs);
+      if (this.panel === TorrentPanel.Filters) {
+        this.choices = new TorrentChoices(this.feed.rows, host => this.siteMatcher.display(host));
+      }
+    } catch {
+      // 站点配置读取失败时继续显示原始 Tracker 域名。
+    }
+  }
+
+  private trackerSiteName(item: Torrent): string {
+    for (const host of item.trackerHosts.concat([item.tracker, item.trackerHost])) {
+      const match = this.siteMatcher.match(host);
+      if (match) return match.name;
+    }
+    return item.trackerHost;
+  }
+
   private foregroundChanged(foreground: boolean): void {
     this.appForeground = foreground;
     if (!foreground) this.stop();
     else if (this.pageVisible && this.downloaderId > 0) this.start();
   }
   aboutToDisappear(): void {
+    this.siteSerial++;
     this.pageVisible = false;
     Http.removeSessionCleanup(this.sessionEnd);
     this.stop();
@@ -453,7 +494,8 @@ struct TorrentsPage {
   }
 
   private open(panel: TorrentPanel): void {
-    if (panel === TorrentPanel.Filters) this.choices = new TorrentChoices(this.feed.rows);
+    if (panel === TorrentPanel.Filters) this.choices = new TorrentChoices(this.feed.rows,
+        host => this.siteMatcher.display(host));
     this.panel = panel;
     this.visible = true;
   }
@@ -579,7 +621,7 @@ struct TorrentsPage {
           this.load();
         } })
     } else if (this.current) {
-      TorrentInspector({ item: this.current, deviceId: this.downloaderId, close: () => this.visible = false,
+      TorrentInspector({ item: this.current, deviceId: this.downloaderId, matcher: this.siteMatcher, close: () => this.visible = false,
         operate: () => this.actions() })
     }
   }
@@ -711,16 +753,15 @@ struct TorrentsPage {
               Text(row.item.name).fontSize(13).fontColor(AppTheme.currentTextPrimary).layoutWeight(1)
                 .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
               ForEach(this.columns, (label: string) => {
-                TorrentCell({ row: row.item, field: label }).width(78)
+                TorrentCell({ row: row.item, field: label, siteName: this.trackerSiteName(row.item) }).width(78)
               }, (label: string) => label)
             } else {
-              TorrentTile({ torrent: row.item }).layoutWeight(1)
+              TorrentTile({ torrent: row.item, siteName: this.trackerSiteName(row.item) }).layoutWeight(1)
             }
           }.width('100%').constraintSize({ minHeight: 44 })
           .backgroundColor(this.wide && this.current?.identity === row.item.identity ? AppTheme.accentLight : Color.Transparent)
         }.onClick(() => this.select(row.item)).gesture(LongPressGesture().onAction(() => {
-          if (!this.selecting) this.selecting = true;
-          this.select(row.item);
+          this.showTorrentActions(row.item);
         })).swipeAction({ start: this.torrentSwipeStart(row.item), end: this.torrentSwipeEnd(row.item), edgeEffect: SwipeEdgeEffect.Spring })
       }).key((item: Torrent) => item.identity).virtualScroll()
     }.cachedCount(4).scrollBar(BarState.Auto).width('100%').height('100%')

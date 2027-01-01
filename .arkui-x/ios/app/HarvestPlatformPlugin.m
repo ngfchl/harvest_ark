@@ -149,15 +149,13 @@ static BOOL harvestAppDarkBars = YES;
     if ([address.scheme.lowercaseString isEqualToString:@"https"]) properties[NSHTTPCookieSecure] = @YES;
     NSHTTPCookie *cookie = [NSHTTPCookie cookieWithProperties:properties];
     if (!cookie) return @"error";
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_block_t writeCookie = ^{
         WKHTTPCookieStore *store = WKWebsiteDataStore.defaultDataStore.httpCookieStore;
-        [store setCookie:cookie completionHandler:^{
-            dispatch_semaphore_signal(semaphore);
-        }];
-    });
-    long result = dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
-    return result == 0 ? @"ok" : @"error";
+        [store setCookie:cookie completionHandler:^{}];
+    };
+    if ([NSThread isMainThread]) writeCookie();
+    else dispatch_sync(dispatch_get_main_queue(), writeCookie);
+    return @"ok";
 }
 
 - (NSString *)windowMetrics {

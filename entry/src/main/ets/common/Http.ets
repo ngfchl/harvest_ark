@@ -154,6 +154,14 @@ export class Http {
     Http.onUnauthorized = handler;
   }
 
+  static sessionKey(): string { return String(Http.session); }
+
+  static imageHeaders(): Record<string, string> {
+    const result: Record<string, string> = {};
+    if (Http.accessToken) result['Authorization'] = 'Bearer ' + Http.accessToken;
+    return result;
+  }
+
   private static headers(token: string): ParamMap {
     const headers: ParamMap = { 'Content-Type': 'application/json' };
     if (token) {

@@ -57,12 +57,14 @@ export struct SiteDetailSheet {
   @Param levels: SiteLevel[] = [];
   @Param siteId: number = -1;
   @Param siteName: string = '';
+  @Param signConfigured: boolean = false;
   @Local site: SiteInfo = new SiteInfo();
   @Local progress: SiteProgress = new SiteProgress([], new SiteInfo());
   @Local historyLimit: number = 30;
   @Local loaded: boolean = false;
   @Local failed: boolean = false;
   @Local flagSign: boolean = false;
+  @Local configSignIn: boolean = false;
   @Event changed: () => void = () => {};
   @Local activeTab: number = 0;
   // 功能开关：内部状态（V2 @Local 变更可靠触发 sheet 内容刷新）
@@ -94,6 +96,7 @@ export struct SiteDetailSheet {
         this.site = SiteInfo.fromJson(raw as Record<string, Object>);
         this.progress = new SiteProgress(this.levels, this.site);
         this.flagSign = this.site.isSign;
+        this.configSignIn = this.signConfigured;
         this.flagAvailable = this.site.available;
         this.flagGetInfo = this.site.getInfo;
         this.flagRepeat = this.site.repeatTorrents;
@@ -232,7 +235,7 @@ export struct SiteDetailSheet {
         Row({ space: 0 }) {
           this.tabItem('基础信息', 0)
           this.tabItem('状态图表', 1)
-          if (this.flagSign || this.sortedSignKeys().length) {
+          if (this.flagSign) {
             this.tabItem('签到信息', 2)
           }
           if (this.levels.length) {
@@ -266,7 +269,7 @@ export struct SiteDetailSheet {
                     .borderRadius(AppTheme.radiusButton)
                 }
               }
-            } else if (this.activeTab === 2) {
+            } else if (this.activeTab === 2 && this.flagSign) {
               this.signTab()
             } else {
               this.levelTab()
@@ -356,12 +359,14 @@ export struct SiteDetailSheet {
         loading: this.flagLoadingKey === 'available',
         toggle: (next: boolean) => this.toggleFlag('可用', 'available', next)
       })
-      FlagChip({
-        label: '签到',
-        on: this.flagSign,
-        loading: this.flagLoadingKey === 'signIn',
-        toggle: (next: boolean) => this.toggleFlag('签到', 'signIn', next)
-      })
+      if (this.flagSign) {
+        FlagChip({
+          label: '签到',
+          on: this.flagSign,
+          loading: this.flagLoadingKey === 'signIn',
+          toggle: (next: boolean) => this.toggleFlag('签到', 'signIn', next)
+        })
+      }
       FlagChip({
         label: '信息',
         on: this.flagGetInfo,

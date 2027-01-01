@@ -3,6 +3,9 @@ import { SiteTemplateSheet } from '../components/SiteTemplateSheet';
 import { ListSource } from '../common/ListSource';
 import { maskedName } from '../model/Dashboard';
 import { SITE_STYLES, SiteMetrics } from '../components/SiteMetrics';
+import { CrossPlatform } from '../common/CrossPlatform';
+import { SiteLevelPopover } from '../components/SiteLevelPopover';
+import { Prefs } from '../common/Prefs';
 import { SiteBadge } from '../components/SiteBadge';
 import { ImportTools } from '../components/ImportTools';
 import { promptAction, LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
@@ -10,9 +13,8 @@ import { AppState } from '../state/AppState';
 import { Http } from '../common/Http';
 import { API } from '../common/Api';
 import { SiteInfo } from '../model/Models';
-import { SiteConfig, BrowseTarget } from '../model/SiteConfig';
+import { SiteConfig, BrowseTarget, browserOrigin } from '../model/SiteConfig';
 import { SiteFilter, AVAILABILITY, CONDITIONS, SORTS } from '../model/SiteFilter';
-import { Prefs } from '../common/Prefs';
 import { SiteFilterSheet } from '../components/SiteFilterSheet';
 import { AppTheme } from '../common/AppTheme';
 import { EmptyView, ErrorView, LoadingView } from '../components/Widgets';
@@ -44,6 +46,9 @@ export struct SitesPage {
   @State showFilter: boolean = false;
   @State filtered: SiteInfo[] = [];
   @State configFailed: boolean = false;
+  @State levelVisible: boolean = false;
+  @State levelSite: SiteInfo = new SiteInfo();
+  @State levelConfig: SiteConfig = new SiteConfig({});
   private configs: SiteConfig[] = [];
   private configMap: Map<string, SiteConfig> = new Map();
   private targets: BrowseTarget[] = [];
@@ -111,7 +116,8 @@ export struct SitesPage {
 
   private autoRefresh(): void {
     if (this.shellTab !== 1) return;
-    if (!this.loading && !this.tools && !this.actionsMenuVisible && !this.batch && !this.generating && !this.showFilter && !this.showEditSheet && !this.menuVisible && !this.showDetailSheet) {
+    if (!this.loading && !this.tools && !this.actionsMenuVisible && !this.batch && !this.generating &&
+      !this.showFilter && !this.showEditSheet && !this.menuVisible && !this.showDetailSheet && !this.levelVisible) {
       this.load(false);
     }
   }
@@ -138,6 +144,16 @@ export struct SitesPage {
     } catch {
       if (this.revision === serial) this.configFailed = true;
     }
+  }
+
+  private detailConfig(): SiteConfig | undefined {
+    const site = this.sites.find(item => item.id === this.detailSiteId);
+    return site ? SiteConfig.forBrowser(site, this.configs) : this.configMap.get(this.detailSiteName);
+  }
+
+  private canSign(site: SiteInfo): boolean {
+    const config = SiteConfig.forBrowser(site, this.configs);
+    return site.isSign && (!config || config.signIn);
   }
 
   private async load(cached: boolean = true): Promise<void> {
@@ -218,8 +234,14 @@ export struct SitesPage {
     });
   }
 
+  private showLevel(site: SiteInfo): void {
+    this.levelSite = site;
+    this.levelConfig = SiteConfig.forBrowser(site, this.configs) ?? new SiteConfig({});
+    this.levelVisible = true;
+  }
+
   private levelLabel(site: SiteInfo): string {
-    const config = this.configMap.get(site.site);
+    const config = SiteConfig.forBrowser(site, this.configs) ?? this.configMap.get(site.site);
     const current = site.levelName.trim();
     const label = config?.levels.find(level => level.matches(current))?.displayName() || current;
     const milestone = config?.milestone(site);
@@ -268,6 +290,11 @@ export struct SitesPage {
     } catch {
       promptAction.showToast({ message: '删除站点失败' });
     }
+  }
+
+  @Builder
+  private levelPopover() {
+    SiteLevelPopover({ site: this.levelSite, config: this.levelConfig, close: () => this.levelVisible = false })
   }
 
   build() {
@@ -512,7 +539,8 @@ export struct SitesPage {
     SiteDetailSheet({
       siteId: this.detailSiteId,
       siteName: this.detailSiteName,
-      levels: this.configMap.get(this.detailSiteName)?.levels ?? [],
+      levels: this.detailConfig()?.levels ?? [],
+        signConfigured: this.detailConfig()?.signIn ?? true,
       changed: () => this.detailChanged = true,
       onClose: () => {
         this.showDetailSheet = false;
@@ -529,7 +557,10 @@ export struct SitesPage {
   private siteCard(site: SiteInfo) {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        SiteBadge({ name: site.site, color: site.color, logo: this.configMap.get(site.site)?.logo ?? '', privacy: this.privacy })
+        SiteBadge({ name: site.site, color: site.color,
+          configLogo: SiteConfig.forBrowser(site, this.configs)?.logo ?? this.configMap.get(site.site)?.logo ?? '',
+          siteUrl: site.mirror || site.url, privacy: this.privacy })
+          .onClick(() => this.browseDefault(site))
         Column({ space: 3 }) {
           Text(this.cardName(site)).fontSize(this.variant === 3 ? 17 : 15).fontWeight(FontWeight.Bold)
             .fontColor(AppTheme.currentTextPrimary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -556,8 +587,13 @@ export struct SitesPage {
           if (site.levelName) {
             Text(this.levelLabel(site)).fontSize(12).fontColor(AppTheme.currentAccent)
               .padding(5).borderRadius(6).backgroundColor(AppTheme.accentLight)
+              .bindPopup(this.levelVisible && this.levelSite.id === site.id, {
+                builder: this.levelPopover, placement: Placement.Bottom, popupColor: AppTheme.currentCardBackground,
+                autoCancel: true, onStateChange: state => { if (!state.isVisible) this.levelVisible = false; }
+              })
+              .onClick(() => this.showLevel(site))
           }
-          if (site.isSign) {
+          if (this.canSign(site)) {
             this.signBadge(site.signedToday)
           }
           if (site.mail > 0) {
@@ -578,7 +614,7 @@ export struct SitesPage {
       if (this.variant === 0 || this.variant === 3) {
         Row({ space: 8 }) {
           ActionLink({ label: '刷新信息', grow: true, action: () => this.refreshSite(site) }).layoutWeight(1).width('100%')
-          if (site.isSign && !site.signedToday) {
+          if (this.canSign(site) && !site.signedToday) {
             ActionLink({ label: '签到', grow: true, action: () => this.signIn(site) }).layoutWeight(1).width('100%')
           }
           Blank()
@@ -648,7 +684,7 @@ export struct SitesPage {
           .width('100%')
         this.menuRow('查看详情', AppTheme.currentTextPrimary, () => this.openDetail(this.menuSite!))
         this.menuRow('刷新', AppTheme.currentTextPrimary, () => this.refreshSite(this.menuSite!))
-        if (this.menuSite !== null && this.menuSite.isSign && !this.menuSite.signedToday) {
+        if (this.menuSite !== null && this.canSign(this.menuSite) && !this.menuSite.signedToday) {
           this.menuRow('签到', AppTheme.currentAccent, () => this.signIn(this.menuSite!))
         }
         this.menuRow('辅种', AppTheme.currentTextPrimary, () => this.repeatSite(this.menuSite!))
@@ -662,9 +698,43 @@ export struct SitesPage {
               ActionLink({ label: target.label, inline: true, action: () => this.browse(target) })
             }, (target: BrowseTarget) => target.label)
           }.padding({ left: 16, right: 16 })
+          Text('外部浏览器打开').fontSize(13).fontColor(AppTheme.currentTextSecondary).width('100%').padding(14)
+          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+            ForEach(this.targets, (target: BrowseTarget) => {
+              ActionLink({ label: target.label, inline: true, action: () => this.browseExternal(target) })
+            }, (target: BrowseTarget) => target.label)
+          }.padding({ left: 16, right: 16 })
         }
       }.width('100%').padding({ bottom: SafeArea.bottomPadding + 16 })
     }.width('100%').constraintSize({ maxHeight: SafeArea.sheetMaxHeight }).align(Alignment.Top)
+  }
+
+  private browseDefault(site: SiteInfo): void {
+    const config = SiteConfig.forBrowser(site, this.configs) ?? new SiteConfig({});
+    this.targets = config.targets(site);
+    this.menuSite = site;
+    const base = site.mirror.trim() || site.url.trim();
+    const origin = browserOrigin(base);
+    const messageTarget = site.mail > 0 ? this.targets.find(item => item.label === '消息中心') : undefined;
+    let target = messageTarget ?? this.targets.find(item => item.label === '首页');
+    if (site.mail > 0 && !messageTarget && origin) {
+      const config = SiteConfig.forBrowser(site, this.configs);
+      const structure = config?.structure.toLowerCase() ?? '';
+      const fallback = structure.includes('nexus') || structure.includes('np') ? 'messages.php' :
+        structure.includes('discuz') ? 'home.php?mod=space&do=pm' : '';
+      if (fallback) target = new BrowseTarget('消息中心', origin + '/' + fallback);
+    }
+    if (target) this.browse(target);
+    else promptAction.showToast({ message: '站点没有可用网址' });
+  }
+
+  private async browseExternal(target: BrowseTarget): Promise<void> {
+    this.menuVisible = false;
+    try {
+      await CrossPlatform.openUrl(target.address);
+    } catch {
+      promptAction.showToast({ message: '无法打开外部浏览器' });
+    }
   }
 
   private browse(target: BrowseTarget): void {
@@ -673,7 +743,7 @@ export struct SitesPage {
     const title = (this.menuSite.nickname || this.menuSite.site) + ' · ' + target.label;
     this.getUIContext().getRouter().pushUrl({ url: 'pages/SiteBrowserPage',
       params: { 'url': target.address, 'name': title, 'targets': this.targets,
-        'siteId': this.menuSite.site, 'cookie': this.menuSite.cookie, 'localStorage': this.menuSite.localStorage,
+        'siteId': this.menuSite.site, 'siteNumericId': this.menuSite.id, 'siteRecord': this.menuSite.toJson(), 'cookie': this.menuSite.cookie, 'localStorage': this.menuSite.localStorage,
         'userAgent': this.menuSite.userAgent } as Record<string, Object> })
       .catch(() => { promptAction.showToast({ message: '无法打开站点' }); });
   }

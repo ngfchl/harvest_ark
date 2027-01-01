@@ -96,7 +96,7 @@ struct DownloaderCardItem {
             ? [[this.typeColor(), 0], [AppTheme.tint(this.typeColor(), '99'), 1]]
             : [[AppTheme.textDisabled, 0], [AppTheme.tint(AppTheme.textDisabled, '66'), 1]]
         })
-        .borderRadius({ topLeft: 14, bottomLeft: 14 })
+        .borderRadius({ topLeft: AppTheme.radiusCard, bottomLeft: AppTheme.radiusCard })
 
       // 卡片内容
       Column({ space: 10 }) {
@@ -184,6 +184,7 @@ struct DownloaderCardItem {
       .layoutWeight(1)
     }
     .borderRadius(AppTheme.radiusCard)
+    .clip(true)
     .backgroundColor(AppTheme.currentCardBackground)
     .border({ width: 0.5, color: this.online ? AppTheme.tint(this.typeColor(), '33') : AppTheme.currentBorder })
     .shadow({ radius: this.online ? 12 : 6, color: this.online ? AppTheme.tint(this.typeColor(), '14') : '#0A000000', offsetY: 3 })

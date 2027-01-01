@@ -97,3 +97,26 @@ export struct FormHeader {
     }.width('100%')
   }
 }
+
+@Component
+export struct FormChoices {
+  @Prop label: string = '';
+  @Prop values: string[] = [];
+  @Prop selectedIndex: number = -1;
+  change: (position: number) => void = () => {};
+
+  build() {
+    Column({ space: 6 }) {
+      Text(this.label).fontSize(13).fontColor(AppTheme.currentTextSecondary)
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(this.values, (value: string, index: number) => {
+          Button(value).fontSize(13).height(36).type(ButtonType.Normal)
+            .fontColor(this.selectedIndex === index ? AppTheme.onAccent : AppTheme.currentTextPrimary)
+            .backgroundColor(this.selectedIndex === index ? AppTheme.currentAccent : AppTheme.currentSurface)
+            .borderRadius(AppTheme.radiusButton).margin({ right: 8, bottom: 8 })
+            .onClick(() => this.change(index))
+        }, (value: string, index: number) => index + ':' + value)
+      }.width('100%')
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+}

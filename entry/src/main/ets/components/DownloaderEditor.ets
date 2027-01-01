@@ -3,7 +3,7 @@ import { AppTheme } from '../common/AppTheme';
 import { Http, HttpError } from '../common/Http';
 import { SafeArea } from '../common/SafeArea';
 import { Downloader, ModelsSafe } from '../model/Models';
-import { FormField, FormHeader, FormSelect, FormSwitch } from './FormControls';
+import { FormChoices, FormField, FormHeader, FormSelect, FormSwitch } from './FormControls';
 import { ActionLink, confirmAction } from './PageControls';
 
 type JsonMap = Record<string, Object>;
@@ -122,10 +122,10 @@ export struct DownloaderEditor {
       Scroll() {
         Column({ space: 12 }) {
           FormField({ label: '名称', value: this.draft.name, change: v => this.draft.name = v })
-          FormSelect({ label: '客户端类型', values: ['qBittorrent', 'Transmission'],
+          FormChoices({ label: '客户端类型', values: ['qBittorrent', 'Transmission'],
             selectedIndex: this.draft.clientType === 'transmission' ? 1 : 0,
             change: i => this.draft.clientType = i === 1 ? 'transmission' : 'qbittorrent' })
-          FormSelect({ label: '协议', values: ['HTTP', 'HTTPS'], selectedIndex: this.draft.protocol === 'https' ? 1 : 0,
+          FormChoices({ label: '协议', values: ['HTTP', 'HTTPS'], selectedIndex: this.draft.protocol === 'https' ? 1 : 0,
             change: i => this.draft.protocol = i === 1 ? 'https' : 'http' })
           FormField({ label: '主机', value: this.draft.host, hint: '域名或 IP', change: v => this.draft.host = v })
           FormField({ label: '端口', value: this.port, type: InputType.Number, change: v => this.port = v })
